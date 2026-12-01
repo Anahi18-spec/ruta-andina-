@@ -1,0 +1,1 @@
+{"name":"ruta-andina-colisiones","version":"2.0.0","private":true,"type":"module","scripts":{"dev":"node server.js","test":"node --test colisiones.test.js"}}
