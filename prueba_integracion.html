@@ -1,0 +1,28 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prueba - Etapa 1 Escenario</title>
+  <style>
+    body { margin: 0; overflow: hidden; }
+    #ayuda {
+      position: absolute; top: 10px; left: 10px;
+      color: white; font: 14px monospace;
+      background: rgba(0, 0, 0, 0.55); padding: 8px 10px;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="ayuda">Mouse: girar / rueda: zoom / clic derecho: mover<br>Teclas: 1 inicio Â· 2 puente Â· 3 puesto 1 Â· 4 puesto 2 Â· 5 puesto 3</div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
