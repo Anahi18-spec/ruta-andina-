@@ -4,16 +4,16 @@ import * as THREE from 'three';
 // Uso: const escenario = crearEscenario(scene);
 // Devuelve: { grupo, ANCHO_CARRETERA, LARGO_CARRETERA, PUENTE, puestos, obstaculos, puestoEn(x, z), estaEnPuente(z) }
 // puestos:    [{ id, nombre, color, x, z, radio }]   -> zona de entrega = circulo de centro (x, z) y radio "radio"
-// obstaculos: [{ tipo, x, z, radio, mesh }]          -> "radio" es el radio de colision (circulo en el plano X-Z)
+// obstaculos: [{ tipo, x, z, radio, caja, mesh }]   -> "caja" es un THREE.Box3 listo para el modulo de colisiones
 export const ANCHO_CARRETERA = 8;
 export const LARGO_CARRETERA = 320;
 export const PUENTE = { zInicio: -120, zFin: -160 };
 
 //Datos de los 3 puestos: cada uno tiene su color, su numero y un cartel
 const PUESTOS = [
-  { id: 1, nombre: 'PUESTO 1', color: 0x2ecc71, x: 8,  z: -70,  radio: 4.5 },
-  { id: 2, nombre: 'PUESTO 2', color: 0xf1c40f, x: -8, z: -200, radio: 4.5 },
-  { id: 3, nombre: 'PUESTO 3', color: 0xe74c3c, x: 8,  z: -290, radio: 4.5 }
+  { id: 1, nombre: 'PUESTO 1', color: 0x2ecc71, x: 3.2,  z: -70,  radio: 3.2 },
+  { id: 2, nombre: 'PUESTO 2', color: 0xf1c40f, x: -3.2, z: -200, radio: 3.2 },
+  { id: 3, nombre: 'PUESTO 3', color: 0xe74c3c, x: 3.2,  z: -290, radio: 3.2 }
 ];
 
 //Obstaculos: siempre hay uno solo por tramo y al menos 10 unidades entre uno y otro, asi siempre se pueden esquivar
@@ -37,6 +37,14 @@ const OBSTACULOS = [
   { tipo: 'roca',   x: -2,   z: -306 }
 ];
 const RADIO_OBSTACULO = { roca: 1.2, barril: 0.6, tronco: 2.0 };
+// Radio real de contacto: sigue la silueta visible, con una pizca de tolerancia.
+const RADIO_CONTACTO = { roca: 1.05, barril: 0.48 };
+// Caja de colision propia de cada obstaculo (el tronco es ancho pero poco profundo).
+const DIMENSIONES_OBSTACULO = {
+  roca:   { hx: 1.2, hz: 1.2, alto: 1.8 },
+  barril: { hx: 0.6, hz: 0.6, alto: 1.3 },
+  tronco: { hx: 2.0, hz: 0.5, alto: 1.1 }
+};
 
 //Numeros "al azar" que siempre dan lo mismo, asi todo el equipo ve las mismas montanas
 function crearAzar(semilla) {
@@ -133,6 +141,35 @@ export function crearEscenario(scene) {
     grupo.add(borde);
   }
 
+  //3b Banquinas: dan espacio visual a las zonas de entrega sin sacarlas del todo del asfalto.
+  const materialBanquina = new THREE.MeshStandardMaterial({ color: 0x5a5348, roughness: 1 });
+  function crearBanquina(zInicio, zFin) {
+    const largo = Math.abs(zFin - zInicio);
+    for (const lado of [-1, 1]) {
+      const banquina = new THREE.Mesh(new THREE.PlaneGeometry(2.4, largo), materialBanquina);
+      banquina.rotation.x = -Math.PI / 2;
+      banquina.position.set(lado * (ANCHO_CARRETERA / 2 + 1.2), 0.03, (zInicio + zFin) / 2);
+      grupo.add(banquina);
+    }
+  }
+  crearBanquina(40, PUENTE.zInicio);
+  crearBanquina(PUENTE.zFin, -420);
+
+  //3c Arco de largada: referencia visual del inicio de la ruta.
+  const materialArco = new THREE.MeshStandardMaterial({ color: 0x8d634b });
+  for (const lado of [-1, 1]) {
+    const poste = new THREE.Mesh(new THREE.BoxGeometry(0.45, 6, 0.45), materialArco);
+    poste.position.set(lado * 5.6, 3, 2);
+    grupo.add(poste);
+  }
+  const dintel = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.8, 0.55), materialArco);
+  dintel.position.set(0, 6.1, 2);
+  grupo.add(dintel);
+  const cartelInicio = crearCartel('RUTA ANDINA', 0xe6b66d);
+  cartelInicio.scale.set(6.5, 1.5, 1);
+  cartelInicio.position.set(0, 6.9, 2);
+  grupo.add(cartelInicio);
+
   //4 Puente: cubierta, barandas y pilares sobre el canon
   const materialConcreto = new THREE.MeshStandardMaterial({ color: 0x777777 });
   const cubierta = new THREE.Mesh(new THREE.BoxGeometry(ANCHO_CARRETERA + 3, 0.6, largoCanon), materialConcreto);
@@ -153,13 +190,11 @@ export function crearEscenario(scene) {
   //5 Montanas: conos con punta nevada, siempre lejos de la carretera y de los puestos
   const azar = crearAzar(7);
   const coloresMontana = [0x5b5f66, 0x6b6257, 0x4e545c];
+  const materialesMontana = coloresMontana.map(color => new THREE.MeshStandardMaterial({ color, flatShading: true }));
   const materialNieve = new THREE.MeshStandardMaterial({ color: 0xf2f5f7, flatShading: true });
   function crearMontana(x, z, radio, alto) {
-    const color = coloresMontana[Math.floor(azar() * coloresMontana.length)];
-    const cuerpo = new THREE.Mesh(
-      new THREE.ConeGeometry(radio, alto, 7),
-      new THREE.MeshStandardMaterial({ color: color, flatShading: true })
-    );
+    const material = materialesMontana[Math.floor(azar() * materialesMontana.length)];
+    const cuerpo = new THREE.Mesh(new THREE.ConeGeometry(radio, alto, 7), material);
     cuerpo.position.set(x, alto / 2, z);
     cuerpo.rotation.y = azar() * Math.PI;
     grupo.add(cuerpo);
@@ -186,6 +221,7 @@ export function crearEscenario(scene) {
   const materialPoste = new THREE.MeshStandardMaterial({ color: 0x333333 });
   const materialFoco = new THREE.MeshBasicMaterial({ color: 0xfff2b0 });
   let lado = 1;
+  let indiceFaro = 0;
   for (let z = -15; z > -LARGO_CARRETERA; z -= 30) {
     const x = lado * (ANCHO_CARRETERA / 2 + 0.6);
     const poste = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 5, 8), materialPoste);
@@ -194,9 +230,13 @@ export function crearEscenario(scene) {
     const foco = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 12), materialFoco);
     foco.position.set(x, 5.1, z);
     grupo.add(foco);
-    const luz = new THREE.PointLight(0xffe2a0, 100, 35, 2);
-    luz.position.set(x, 5, z);
-    grupo.add(luz);
+    // Una luz real cada dos farolas: el resto queda como foco emisivo barato.
+    if (indiceFaro % 2 === 0) {
+      const luz = new THREE.PointLight(0xffe2a0, 70, 32, 2);
+      luz.position.set(x, 5, z);
+      grupo.add(luz);
+    }
+    indiceFaro++;
     lado = -lado;
   }
 
@@ -216,14 +256,15 @@ export function crearEscenario(scene) {
     anillo.rotation.x = -Math.PI / 2;
     anillo.position.set(datos.x, 0.2, datos.z);
     grupo.add(anillo);
+    const lado = datos.x > 0 ? 1 : -1;
+    const xCabina = datos.x + lado * (datos.radio + 2.5);
     const faro = new THREE.Mesh(
       new THREE.CylinderGeometry(0.25, 0.25, 12, 12),
       new THREE.MeshBasicMaterial({ color: datos.color, transparent: true, opacity: 0.55 })
     );
-    faro.position.set(datos.x, 6, datos.z);
+    // El faro va al borde de la zona, no en el centro: ahi se estaciona la camioneta.
+    faro.position.set(datos.x + lado * (datos.radio + 0.9), 6, datos.z);
     grupo.add(faro);
-    const lado = datos.x > 0 ? 1 : -1;
-    const xCabina = datos.x + lado * (datos.radio + 2.5);
     const cabina = new THREE.Mesh(
       new THREE.BoxGeometry(3, 2.4, 3),
       new THREE.MeshStandardMaterial({ color: 0xcfc6b8 })
@@ -248,6 +289,7 @@ export function crearEscenario(scene) {
   const materialBarril = new THREE.MeshStandardMaterial({ color: 0xd35400 });
   const materialTronco = new THREE.MeshStandardMaterial({ color: 0x6b4423 });
   const obstaculos = OBSTACULOS.map(datos => {
+    const dim = DIMENSIONES_OBSTACULO[datos.tipo];
     let mesh;
     if (datos.tipo === 'roca') {
       mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(1), materialRoca);
@@ -262,7 +304,23 @@ export function crearEscenario(scene) {
       mesh.position.set(datos.x, 0.55, datos.z);
     }
     grupo.add(mesh);
-    return { tipo: datos.tipo, x: datos.x, z: datos.z, radio: RADIO_OBSTACULO[datos.tipo], mesh: mesh };
+    // Forma de contacto: circulo para rocas y barriles, caja orientada para el tronco.
+    // La caja AABB queda como respaldo para otras comprobaciones.
+    const forma = datos.tipo === 'tronco'
+      ? { tipo: 'obb', x: datos.x, z: datos.z, yaw: 0, hx: dim.hx, hz: dim.hz }
+      : { tipo: 'circulo', x: datos.x, z: datos.z, radio: RADIO_CONTACTO[datos.tipo] };
+    return {
+      tipo: datos.tipo,
+      x: datos.x,
+      z: datos.z,
+      radio: RADIO_OBSTACULO[datos.tipo],
+      forma: forma,
+      caja: new THREE.Box3(
+        new THREE.Vector3(datos.x - dim.hx, 0, datos.z - dim.hz),
+        new THREE.Vector3(datos.x + dim.hx, dim.alto, datos.z + dim.hz)
+      ),
+      mesh: mesh
+    };
   });
 
   //9 Funciones utiles para el resto del equipo

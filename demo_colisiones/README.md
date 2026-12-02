@@ -3,7 +3,7 @@
 Rama de entrega: `feature/colisiones`. Demo independiente para probar el módulo real `src/colisiones.js` sin depender del código de los otros integrantes. El escenario, vehículo, entregas y HUD de esta demo son adaptadores de prueba, no sustituyen los módulos del grupo.
 
 ## Ejecutar (Windows / VS Code)
-1. Extraer el ZIP y abrir la carpeta `Ruta_Andina_Demo` (la que contiene `package.json`).
+1. Abrir la carpeta `demo_colisiones` (la que contiene `package.json`).
 2. Instalar Node.js 18 o superior si no está instalado. Abrir Terminal → New Terminal.
 3. `npm run dev` y abrir http://localhost:5173 en Chrome o Edge. No requiere `npm install` ni Internet.
 4. Alternativa sin Node: abrir `Demo_Ruta_Andina.html` con doble clic. Se genera con `node build-demo.js` a partir de los mismos fuentes.
@@ -49,12 +49,12 @@ git add src/colisiones.js
 git commit -m "Implementar deteccion y recuperacion de colisiones"
 git push -u origin feature/colisiones
 ```
-Si la rama ya existe: `git switch feature/colisiones` o `git switch --track origin/feature/colisiones`. Crear Pull Request en GitHub hacia la rama principal del equipo. No se ha realizado ningún push; falta URL y permisos.
+Si la rama ya existe: `git switch feature/colisiones` o `git switch --track origin/feature/colisiones`. Crear Pull Request en GitHub hacia la rama principal del equipo. La rama ya está publicada en el repositorio; si falta, revisa URL y permisos.
 
 ## Archivos
 - `src/colisiones.js`: aporte individual.
 - `src/demo.js`, `src/render.js`, `index.html`, `style.css`: laboratorio de prueba.
-- `colisiones.test.js`: 5 pruebas automatizadas; `evidencias/`: capturas y resultados.
+- `colisiones.test.js`: 5 pruebas automatizadas; `evidencias/`: capturas. El archivo `pruebas-navegador.txt` se genera al ejecutar `tests/prueba_navegador.py`.
 - `server.js`, `build-demo.js`, `Demo_Ruta_Andina.html`: ejecución local y versión autónoma.
 
 Geometrías y materiales procedurales propios; sin modelos/recursos externos. Asistencia de ChatGPT en implementación, pruebas y documentación. Three.js se usa como contrato de integración propuesto; no es dependencia de la demo independiente.

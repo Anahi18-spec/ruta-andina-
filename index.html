@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ruta Andina | Juego de entregas</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --panel: rgba(16, 31, 36, 0.88);
+      --borde: #47615f;
+      --texto: #edf4ef;
+      --suave: #91afa9;
+      --acento: #e6b66d;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #1b2a41;
+      color: var(--texto);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+
+    #juego {
+      position: fixed;
+      inset: 0;
+    }
+
+    #juego canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #ayuda {
+      position: absolute;
+      left: 16px;
+      bottom: 16px;
+      z-index: 10;
+      max-width: 330px;
+      padding: 12px 14px;
+      border: 1px solid var(--borde);
+      border-radius: 10px;
+      background: var(--panel);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+      backdrop-filter: blur(6px);
+      font-size: 12px;
+      line-height: 1.55;
+      pointer-events: none;
+    }
+
+    #ayuda strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--acento);
+      font-size: 11px;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+    }
+
+    #ayuda kbd {
+      display: inline-block;
+      min-width: 18px;
+      padding: 1px 5px;
+      border: 1px solid #6d8b84;
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: #22383b;
+      color: #fff;
+      font: 11px/1.4 monospace;
+      text-align: center;
+    }
+
+    #velocidad {
+      display: inline-block;
+      margin-top: 7px;
+      color: var(--acento);
+      font-size: 18px;
+      font-weight: 800;
+    }
+
+    #mensaje {
+      position: absolute;
+      left: 50%;
+      bottom: 22px;
+      z-index: 10;
+      transform: translateX(-50%);
+      max-width: min(520px, calc(100vw - 390px));
+      padding: 9px 14px;
+      border: 1px solid var(--borde);
+      border-radius: 999px;
+      background: var(--panel);
+      color: #cfe0da;
+      font-size: 12.5px;
+      font-weight: 600;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    #aviso {
+      position: absolute;
+      top: 18px;
+      left: 50%;
+      z-index: 20;
+      transform: translate(-50%, -8px);
+      padding: 11px 18px;
+      border-radius: 9px;
+      background: var(--acento);
+      color: #162825;
+      font-size: 14px;
+      font-weight: 800;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    #aviso.visible {
+      transform: translate(-50%, 0);
+      opacity: 1;
+    }
+
+    /* Pantalla de inicio */
+    #menu-inicio {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background:
+        radial-gradient(circle at 50% 18%, rgba(230, 182, 109, 0.16), transparent 52%),
+        linear-gradient(180deg, rgba(8, 16, 20, 0.78), rgba(8, 16, 20, 0.92));
+      backdrop-filter: blur(3px);
+      transition: opacity 0.4s ease, visibility 0.4s ease;
+    }
+
+    #menu-inicio.oculto {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .menu-tarjeta {
+      width: min(100%, 560px);
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      padding: 34px 36px 30px;
+      border: 1px solid rgba(230, 182, 109, 0.45);
+      border-radius: 18px;
+      background: linear-gradient(180deg, rgba(20, 36, 41, 0.97), rgba(12, 24, 28, 0.99));
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      text-align: center;
+    }
+
+    .menu-eyebrow {
+      margin: 0;
+      color: var(--suave);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 3.2px;
+      text-transform: uppercase;
+    }
+
+    .menu-titulo {
+      margin: 10px 0 0;
+      color: #f4c57a;
+      font-size: clamp(40px, 8vw, 68px);
+      font-weight: 800;
+      line-height: 0.95;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      text-shadow: 0 4px 28px rgba(230, 182, 109, 0.28);
+    }
+
+    .menu-linea {
+      width: 86px;
+      height: 3px;
+      margin: 16px auto 18px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, transparent, var(--acento), transparent);
+    }
+
+    .menu-subtitulo {
+      max-width: 420px;
+      margin: 0 auto;
+      color: #cfe0da;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .menu-datos {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin: 18px 0 20px;
+    }
+
+    .menu-chip {
+      padding: 5px 11px;
+      border: 1px solid #3d5754;
+      border-radius: 999px;
+      background: rgba(10, 20, 24, 0.7);
+      color: #a8c7b9;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+    }
+
+    .menu-boton-jugar {
+      width: 100%;
+      padding: 15px 20px;
+      border: 0;
+      border-radius: 10px;
+      background: linear-gradient(180deg, #f0c684, #e6b66d);
+      color: #162825;
+      font: inherit;
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 0 10px 26px rgba(230, 182, 109, 0.26);
+      transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.15s ease;
+    }
+
+    .menu-boton-jugar:hover {
+      background: linear-gradient(180deg, #f6d195, #edc079);
+      box-shadow: 0 12px 30px rgba(230, 182, 109, 0.36);
+      transform: translateY(-1px);
+    }
+
+    .menu-boton-jugar:active {
+      transform: translateY(0) scale(0.99);
+    }
+
+    .menu-boton-jugar:focus-visible {
+      outline: 3px solid #f4c57a;
+      outline-offset: 3px;
+    }
+
+    .menu-controles {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 22px;
+      padding-top: 18px;
+      border-top: 1px solid #2e4442;
+      color: var(--suave);
+      font-size: 11px;
+    }
+
+    .menu-control {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+    }
+
+    .menu-teclas {
+      display: flex;
+      gap: 3px;
+    }
+
+    .menu-teclas kbd,
+    .menu-tecla {
+      display: inline-block;
+      min-width: 20px;
+      padding: 2px 6px;
+      border: 1px solid #6d8b84;
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: #22383b;
+      color: #fff;
+      font: 11px/1.35 monospace;
+      text-align: center;
+    }
+
+    .menu-ayuda {
+      margin: 16px 0 0;
+      color: #91afa9;
+      font-size: 11.5px;
+    }
+
+    .menu-ayuda .menu-tecla {
+      margin: 0 2px;
+    }
+
+    /* El HUD se oculta mientras el menú de inicio está abierto. */
+    body.menu-inicio-abierto #ayuda,
+    body.menu-inicio-abierto #mensaje,
+    body.menu-inicio-abierto #aviso,
+    body.menu-inicio-abierto .ra-interfaz {
+      opacity: 0;
+      visibility: hidden;
+    }
+
+    #ayuda,
+    #mensaje,
+    #aviso,
+    .ra-interfaz {
+      transition: opacity 0.25s ease, visibility 0.25s ease;
+    }
+
+    @media (max-width: 760px) {
+      #menu-inicio {
+        padding: 14px;
+      }
+
+      .menu-tarjeta {
+        padding: 26px 20px 22px;
+      }
+
+      .menu-titulo {
+        letter-spacing: 2px;
+      }
+
+      .menu-controles {
+        grid-template-columns: 1fr;
+      }
+
+      #ayuda {
+        max-width: 230px;
+        padding: 9px 11px;
+        font-size: 10.5px;
+      }
+
+      #mensaje {
+        bottom: 150px;
+        max-width: calc(100vw - 32px);
+        font-size: 11px;
+      }
+
+      #aviso {
+        top: 10px;
+        max-width: calc(100vw - 32px);
+        font-size: 12px;
+        text-align: center;
+      }
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="menu-inicio-abierto">
+  <div id="juego"></div>
+
+  <section id="menu-inicio" role="dialog" aria-modal="true" aria-labelledby="menu-titulo">
+    <div class="menu-tarjeta">
+      <p class="menu-eyebrow">Entregas en la cordillera</p>
+      <h1 class="menu-titulo" id="menu-titulo">Ruta Andina</h1>
+      <div class="menu-linea" aria-hidden="true"></div>
+      <p class="menu-subtitulo">
+        Conduce la camioneta por la carretera de montaña, esquiva rocas, barriles y troncos,
+        y entrega la carga en los 3 puestos antes de quedarte sin cajas.
+      </p>
+
+      <div class="menu-datos">
+        <span class="menu-chip">5 cajas</span>
+        <span class="menu-chip">3 entregas</span>
+        <span class="menu-chip">Una sola ruta</span>
+      </div>
+
+      <button id="boton-jugar" class="menu-boton-jugar" type="button">Jugar</button>
+
+      <div class="menu-controles">
+        <div class="menu-control">
+          <span class="menu-teclas"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+          <span>Conducir</span>
+        </div>
+        <div class="menu-control">
+          <kbd class="menu-tecla">E</kbd>
+          <span>Entregar</span>
+        </div>
+        <div class="menu-control">
+          <kbd class="menu-tecla">R</kbd>
+          <span>Reiniciar</span>
+        </div>
+      </div>
+
+      <p class="menu-ayuda">Pulsa <kbd class="menu-tecla">Enter</kbd> para empezar</p>
+    </div>
+  </section>
+
+  <div id="ayuda">
+    <strong>Ruta Andina</strong>
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> conducir ·
+    <kbd>E</kbd> entregar ·
+    <kbd>R</kbd> reiniciar<br>
+    Detente en una zona de color y pulsa <kbd>E</kbd>. Necesitas 3 entregas.
+    <br><span id="velocidad">0 km/h</span>
+  </div>
+
+  <div id="mensaje" aria-live="polite"></div>
+  <div id="aviso" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,25 +1,30 @@
-const cajasIniciales = 5;
-const entregasNecesarias = 3;
+export const CAJAS_INICIALES = 5;
+export const ENTREGAS_NECESARIAS = 3;
+
+const cajasIniciales = CAJAS_INICIALES;
+const entregasNecesarias = ENTREGAS_NECESARIAS;
 
 let cajasRestantes = cajasIniciales;
 const puestosAtendidos = new Set();
 
 function registrarEntrega(puestoId, camionetaDetenida) {
+  const id = Number(puestoId);
+
   if (obtenerEstadoPartida() !== "jugando") {
-  return false;
+    return false;
   }
-  if (![1, 2, 3].includes(puestoId)) {
+  if (![1, 2, 3].includes(id)) {
     return false;
   }
 
   if (!camionetaDetenida) {
     return false;
   }
-  if (puestosAtendidos.has(puestoId)) {
+  if (puestosAtendidos.has(id)) {
     return false;
   }
 
-  puestosAtendidos.add(puestoId);
+  puestosAtendidos.add(id);
   cajasRestantes -= 1;
   return true;
 }
@@ -50,6 +55,7 @@ function registrarChoque() {
 function reiniciarPartida() {
   cajasRestantes = cajasIniciales;
   puestosAtendidos.clear();
+  return obtenerResumenPartida();
 }
 
 function obtenerResumenPartida() {
@@ -61,9 +67,14 @@ function obtenerResumenPartida() {
   };
 }
 
+function estaPuestoAtendido(puestoId) {
+  return puestosAtendidos.has(Number(puestoId));
+}
+
 export {
   registrarEntrega,
   registrarChoque,
   reiniciarPartida,
-  obtenerResumenPartida
+  obtenerResumenPartida,
+  estaPuestoAtendido
 };
