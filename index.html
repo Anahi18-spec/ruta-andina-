@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ruta Andina</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111827;
+      --panel: rgba(15, 23, 42, 0.82);
+      --border: rgba(148, 163, 184, 0.28);
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --accent: #f59e0b;
+      --ok: #22c55e;
+      --danger: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    #lienzo-juego {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      padding: 1rem;
+      gap: 0.75rem;
+    }
+
+    .hud-superior {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.75rem;
+    }
+
+    .tarjeta {
+      pointer-events: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 0.75rem 1rem;
+      backdrop-filter: blur(8px);
+      min-width: 12rem;
+    }
+
+    .titulo {
+      margin: 0 0 0.25rem;
+      font-size: 1rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .subtitulo {
+      margin: 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .metricas {
+      display: flex;
+      gap: 1rem;
+      align-items: baseline;
+      flex-wrap: wrap;
+    }
+
+    .metrica strong {
+      display: block;
+      font-size: 1.5rem;
+      line-height: 1.1;
+    }
+
+    .metrica span {
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .barra-cajas {
+      display: flex;
+      gap: 0.35rem;
+      margin-top: 0.5rem;
+    }
+
+    .caja-indicador {
+      width: 1.25rem;
+      height: 0.65rem;
+      border-radius: 0.2rem;
+      background: var(--accent);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+    }
+
+    .caja-indicador[data-vacia="true"] {
+      background: rgba(148, 163, 184, 0.2);
+    }
+
+    .lista-puestos {
+      display: flex;
+      gap: 0.4rem;
+      margin-top: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .etiqueta-puesto {
+      font-size: 0.75rem;
+      padding: 0.2rem 0.5rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.8);
+      color: var(--muted);
+    }
+
+    .etiqueta-puesto[data-completado="true"] {
+      background: rgba(34, 197, 94, 0.22);
+      border-color: var(--ok);
+      color: #dcfce7;
+    }
+
+    .hud-inferior {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 0.75rem;
+    }
+
+    .aviso-puesto {
+      pointer-events: auto;
+      background: rgba(245, 158, 11, 0.2);
+      border: 1px solid var(--accent);
+      color: #fef3c7;
+      border-radius: 0.75rem;
+      padding: 0.65rem 1rem;
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+
+    .aviso-puesto[hidden] {
+      display: none;
+    }
+
+    .controles {
+      font-size: 0.8rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+    }
+
+    kbd {
+      background: rgba(30, 41, 59, 0.95);
+      border: 1px solid var(--border);
+      border-radius: 0.3rem;
+      padding: 0.1rem 0.4rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--text);
+      font-size: 0.78rem;
+    }
+
+    button {
+      pointer-events: auto;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      border-radius: 0.5rem;
+      background: #1e293b;
+      color: var(--text);
+      padding: 0.45rem 0.85rem;
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    button:hover {
+      background: #334155;
+    }
+
+    button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    dialog.dialogo-modal {
+      margin: auto;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 1rem;
+      background: #0f172a;
+      color: var(--text);
+      max-width: 26rem;
+      width: calc(100% - 2rem);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+
+    dialog.dialogo-modal[open] {
+      display: block;
+    }
+
+    dialog:modal {
+      overscroll-behavior: contain;
+    }
+
+    dialog::backdrop {
+      overflow: hidden;
+      overscroll-behavior: contain;
+      background: rgba(15, 23, 42, 0.76);
+      backdrop-filter: blur(6px);
+    }
+
+    .dialogo-contenido {
+      padding: 1.6rem 2rem;
+      text-align: center;
+    }
+
+    .dialogo-contenido h1 {
+      margin: 0 0 0.6rem;
+      font-size: 1.6rem;
+      letter-spacing: 0.03em;
+    }
+
+    .dialogo-contenido p {
+      margin: 0 0 1.1rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .guia-controles {
+      list-style: none;
+      margin: 0 0 1.25rem;
+      padding: 0.75rem 1rem;
+      background: rgba(30, 41, 59, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 0.65rem;
+      display: grid;
+      gap: 0.45rem;
+      text-align: left;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+
+    .boton-primario {
+      background: var(--accent);
+      color: #0f172a;
+      border-color: transparent;
+      padding: 0.6rem 1.4rem;
+      font-size: 0.95rem;
+    }
+
+    .boton-primario:hover {
+      background: #fbbf24;
+    }
+
+    .region-notificaciones {
+      position: fixed;
+      inset: 1rem 1rem auto auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      max-width: min(22rem, calc(100vw - 2rem));
+      z-index: 30;
+    }
+
+    .notificacion-toast[popover] {
+      position: fixed;
+      inset: auto 1rem auto auto;
+      top: 1rem;
+      margin: 0;
+      padding: 0.65rem 0.85rem;
+      border-radius: 0.65rem;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.95);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      max-width: min(22rem, calc(100vw - 2rem));
+      overflow-wrap: anywhere;
+      opacity: 0;
+      transform: translateY(-0.35rem);
+      transition: opacity 0.2s ease, transform 0.2s ease, display 0.2s ease;
+      transition-behavior: allow-discrete;
+    }
+
+    .notificacion-toast[popover]:is(:popover-open, .\:popover-open) {
+      display: flex;
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .notificacion-toast[data-tipo="exito"] {
+      border-color: var(--ok);
+    }
+
+    .notificacion-toast[data-tipo="peligro"] {
+      border-color: var(--danger);
+    }
+
+    @supports not selector(:popover-open) {
+      [popover]:not(.\:popover-open) {
+        display: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .notificacion-toast[popover] {
+        transition: none;
+        transform: none;
+      }
+    }
+
+    .solo-lector {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      border: 0;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="lienzo-juego" aria-label="Escenario 3D de conducción Ruta Andina"></canvas>
+
+  <div class="hud">
+    <header class="hud-superior">
+      <section class="tarjeta" aria-label="Estado de la misión">
+        <h1 class="titulo">Ruta Andina</h1>
+        <p class="subtitulo" id="estado-partida">En recorrido</p>
+        <div class="metricas">
+          <div class="metrica">
+            <strong id="contador-cajas">5</strong>
+            <span>Cajas</span>
+          </div>
+          <div class="metrica">
+            <strong id="contador-entregas">0 / 3</strong>
+            <span>Entregas</span>
+          </div>
+        </div>
+        <div class="barra-cajas" id="barra-cajas" aria-hidden="true"></div>
+        <div class="lista-puestos" id="lista-puestos">
+          <span class="etiqueta-puesto" data-puesto="1">Puesto 1</span>
+          <span class="etiqueta-puesto" data-puesto="2">Puesto 2</span>
+          <span class="etiqueta-puesto" data-puesto="3">Puesto 3</span>
+        </div>
+      </section>
+
+      <section class="tarjeta" aria-label="Velocímetro y acciones">
+        <div class="metricas">
+          <div class="metrica">
+            <strong id="velocimetro">0 km/h</strong>
+            <span id="estado-movimiento">Detenido</span>
+          </div>
+          <button type="button" id="boton-reiniciar">Reiniciar</button>
+        </div>
+      </section>
+    </header>
+
+    <div></div>
+
+    <footer class="hud-inferior">
+      <div class="aviso-puesto" id="aviso-puesto" hidden></div>
+      <div class="tarjeta controles">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o flechas: conducir</span>
+        <span><kbd>Espacio</kbd> frenar</span>
+        <span><kbd>E</kbd> entregar</span>
+        <span><kbd>R</kbd> reiniciar</span>
+      </div>
+    </footer>
+  </div>
+
+  <div class="region-notificaciones" id="region-notificaciones" role="region" aria-label="Notificaciones"></div>
+  <p class="solo-lector">Anuncios del juego</p>
+  <div class="solo-lector" id="region-viva" aria-live="polite" aria-atomic="true"></div>
+
+  <dialog class="dialogo-modal" id="panel-inicio" closedby="none" aria-labelledby="titulo-inicio">
+    <div class="dialogo-contenido">
+      <h1 id="titulo-inicio">Ruta Andina</h1>
+      <p>Completa las 3 entregas en la cordillera evitando rocas, barriles, troncos y caídas antes de perder las 5 cajas.</p>
+      <ul class="guia-controles">
+        <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o flechas: conducir</li>
+        <li><kbd>Espacio</kbd>: freno de mano</li>
+        <li><kbd>E</kbd>: completar entrega al detenerte en un puesto</li>
+        <li><kbd>R</kbd>: reiniciar recorrido</li>
+      </ul>
+      <button type="button" class="boton-primario" id="boton-jugar" autofocus>Jugar</button>
+    </div>
+  </dialog>
+
+  <dialog class="dialogo-modal" id="panel-final" closedby="none" aria-labelledby="titulo-final">
+    <div class="dialogo-contenido">
+      <h1 id="titulo-final"></h1>
+      <p id="mensaje-final"></p>
+      <button type="button" class="boton-primario" id="boton-reiniciar-final" autofocus>Jugar de nuevo</button>
+    </div>
+  </dialog>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { crearEscenario } from './src/escenario.js';
+    import {
+      crearVehiculo,
+      crearRepartidoresIA,
+      crearVehiculoJugador2,
+      crearVehiculoRemotoP2P,
+      renderizarPantallaDividida,
+      ESQUEMAS_TECLADO
+    } from './src/vehiculo.js';
+    import { crearColisiones, intersectan } from './src/colisiones.js';
+    import {
+      MODOS_CARRERA,
+      registrarEntrega,
+      registrarChoque,
+      obtenerUltimoEventoChoque,
+      reiniciarPartida,
+      actualizarPartida,
+      obtenerResumenPartida,
+      obtenerEconomia,
+      esPuestoAtendido,
+      obtenerNivelCasa,
+      esCinematicaVista,
+      reproducirBocina,
+      registrarMulta,
+      registrarUsoBocina,
+      obtenerGaraje,
+      aplicarEscalaTiempo,
+      registrarDetonacionCarga,
+      registrarRupturaCargaDelicada,
+      registrarEsquiveCercano,
+      iniciarModoCarrera,
+      obtenerEstadoModoCarrera,
+      actualizarParticipanteCarrera,
+      finalizarModoCarrera,
+      salirModoCarrera,
+      crearSalaCarrera,
+      unirseSalaCarrera,
+      enviarEstadoSalaCarrera,
+      obtenerEstadoSalaCarrera,
+      iniciarMusicaAmbiente,
+      iniciarTurnoInfinito
+    } from './src/partida.js';
+    import { crearInterfaz, obtenerConsejoDonRogelio } from './src/interfaz.js';
+
+    const lienzo = document.getElementById('lienzo-juego');
+    const escena = new THREE.Scene();
+    const camara = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const camaraJ2 = new THREE.PerspectiveCamera(60, (window.innerWidth * 0.5) / window.innerHeight, 0.1, 1000);
+    const renderizador = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true });
+    renderizador.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderizador.setSize(window.innerWidth, window.innerHeight);
+    renderizador.shadowMap.enabled = true;
+    renderizador.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderizador.toneMapping = THREE.ACESFilmicToneMapping;
+    renderizador.toneMappingExposure = 1.05;
+
+    const escenario = crearEscenario(escena);
+    const vehiculo = crearVehiculo(escena, {
+      estaEnPuente: escenario.estaEnPuente,
+      obtenerInfoTerreno: (x, z) => escenario.obtenerInfoTerreno(x, z),
+      largoCarretera: escenario.LARGO_CARRETERA,
+      alDetonarCarga: detalle => {
+        const res = registrarDetonacionCarga(detalle);
+        if (res.ok) {
+          const resumen = obtenerResumenPartida();
+          vehiculo.actualizarCarga(resumen.cajas, { silencioso: true });
+          interfaz.notificar('¡DETONACIÓN QUÍMICA! Slow-Mo activado y pierdes 1 barril.', 'peligro');
+        }
+      },
+      alRomperCargaDelicada: detalle => {
+        const res = registrarRupturaCargaDelicada(detalle);
+        if (res.ok) {
+          const resumen = obtenerResumenPartida();
+          vehiculo.actualizarCarga(resumen.cajas, { silencioso: true });
+          interfaz.notificar('¡Cristalería rota por sacudidas! Pierdes 1 carga VIP.', 'peligro');
+        }
+      }
+    });
+    vehiculo.establecerConfiguracionGaraje(obtenerGaraje());
+
+    let enMenuInicio = true;
+    let cargandoMapa = false;
+    let modoCarreraActivo = MODOS_CARRERA.INDIVIDUAL;
+    let repartidoresIA = null;
+    let vehiculoJ2 = null;
+    let estadoJ2 = { cajas: 5, entregas: 0, multas: 0, puestosAtendidos: new Set() };
+    const vehiculosRemotosP2P = new Map();
+    let tiempoEnvioP2P = 0;
+
+    function limpiarEntidadesCarrera() {
+      if (repartidoresIA) {
+        repartidoresIA.establecerVisibilidad(false);
+      }
+      if (vehiculoJ2) {
+        vehiculoJ2.grupo.visible = false;
+        vehiculoJ2.establecerEsquemaTeclado(ESQUEMAS_TECLADO.NINGUNO);
+      }
+      for (const rem of vehiculosRemotosP2P.values()) {
+        rem.grupo.visible = false;
+      }
+      vehiculo.establecerEsquemaTeclado(ESQUEMAS_TECLADO.TODOS);
+    }
+
+    function asegurarRepartidoresIA() {
+      if (!repartidoresIA) {
+        repartidoresIA = crearRepartidoresIA(escena, {
+          estaEnPuente: escenario.estaEnPuente,
+          obtenerInfoTerreno: (x, z) => escenario.obtenerInfoTerreno(x, z),
+          obtenerObstaculos: () => escenario.obstaculos,
+          obtenerPuestos: () => escenario.obtenerPuestos(),
+          largoCarretera: escenario.LARGO_CARRETERA
+        });
+      }
+      return repartidoresIA;
+    }
+
+    function intentarEntregaJugador2() {
+      if (enMenuInicio || modoCarreraActivo !== MODOS_CARRERA.PANTALLA_DIVIDIDA || !vehiculoJ2) {
+        return;
+      }
+      const est2 = vehiculoJ2.obtenerEstado();
+      const puesto = escenario.puestoEn(est2.x, est2.z);
+      if (!puesto || estadoJ2.puestosAtendidos.has(puesto.id) || !vehiculoJ2.estaDetenido()) {
+        return;
+      }
+      estadoJ2.puestosAtendidos.add(puesto.id);
+      estadoJ2.entregas = estadoJ2.puestosAtendidos.size;
+      interfaz.mostrarPopupFlotante(`J2 ENTREGÓ EN ${puesto.nombre}`, 'exito', `Entregas J2: ${estadoJ2.entregas}/3`);
+    }
+
+    function asegurarVehiculoJugador2() {
+      if (!vehiculoJ2) {
+        vehiculoJ2 = crearVehiculoJugador2(escena, {
+          estaEnPuente: escenario.estaEnPuente,
+          obtenerInfoTerreno: (x, z) => escenario.obtenerInfoTerreno(x, z),
+          largoCarretera: escenario.LARGO_CARRETERA,
+          alEntregarTecla: intentarEntregaJugador2,
+          alTocarBocina: () => {
+            reproducirBocina();
+            const est2 = vehiculoJ2.obtenerEstado();
+            escenario.aplicarBocina({ x: est2.x, y: est2.y, z: est2.z }, 12);
+          }
+        });
+      }
+      return vehiculoJ2;
+    }
+
+    function mostrarHubMenu3D() {
+      enMenuInicio = true;
+      modoCarreraActivo = MODOS_CARRERA.INDIVIDUAL;
+      salirModoCarrera();
+      limpiarEntidadesCarrera();
+      escenario.cargarHubCasa(obtenerNivelCasa());
+      vehiculo.grupo.visible = false;
+      interfaz.mostrarMenuInicio();
+    }
+
+    function reproducirIntroHistoria() {
+      enMenuInicio = true;
+      vehiculo.grupo.visible = false;
+      escenario.iniciarCinematicaIntro();
+      interfaz.iniciarCinematicaIntro();
+    }
+
+    const interfaz = crearInterfaz({
+      lienzo,
+      alIniciar: iniciarJuego,
+      alReiniciar: reiniciarJuego,
+      alVolverMenu: mostrarHubMenu3D,
+      alMejorarCasa: nivelNuevo => {
+        escenario.establecerNivelCasaHub(nivelNuevo);
+      },
+      alCambiarGaraje: garaje => {
+        vehiculo.establecerConfiguracionGaraje(garaje);
+      },
+      alSaltarCinematica: () => {
+        escenario.saltarCinematicaIntro();
+        escenario.cargarHubCasa(obtenerNivelCasa());
+      },
+      alVerCinematica: reproducirIntroHistoria,
+      alCrearSalaP2P: () => crearSalaCarrera('Jugador 1'),
+      alUnirseSalaP2P: codigo => unirseSalaCarrera(codigo, 'Jugador 2'),
+      alIniciarTurnoInfinito: async () => {
+        modoCarreraActivo = MODOS_CARRERA.INDIVIDUAL;
+        salirModoCarrera();
+        limpiarEntidadesCarrera();
+        enMenuInicio = false;
+        vehiculo.grupo.visible = true;
+        interfaz.ocultarMenuInicio();
+        escenario.iniciarTurnoInfinito(2026);
+        iniciarTurnoInfinito(2026);
+        vehiculo.reiniciar();
+        iniciarMusicaAmbiente();
+        interfaz.transmitirWalkieTalkie('¡Arranca el Turno Infinito! Cada entrega suma +18 segundos y sube tu multiplicador.', { canal: 'CH-07 · TURNO INFINITO' });
+      },
+      alIniciarCarrera: async (submodo, opts = {}) => {
+        const mapaObj = opts.mapaId || interfaz.obtenerMapaSeleccionado();
+        modoCarreraActivo = submodo;
+        await cargarMapaConPantalla(mapaObj, false);
+        enMenuInicio = false;
+        limpiarEntidadesCarrera();
+        iniciarModoCarrera(submodo, { mapaId: mapaObj, codigoSala: opts.codigoSala || null });
+        vehiculo.grupo.visible = true;
+        vehiculo.establecerConfiguracionGaraje(obtenerGaraje());
+        vehiculo.reiniciar(submodo === MODOS_CARRERA.PANTALLA_DIVIDIDA ? { x: -2.4, y: 0, z: 2, yaw: 0 } : null);
+        if (submodo === MODOS_CARRERA.CARRERA_IA) {
+          const ia = asegurarRepartidoresIA();
+          ia.reiniciar();
+          ia.establecerVisibilidad(true);
+        } else if (submodo === MODOS_CARRERA.PANTALLA_DIVIDIDA) {
+          vehiculo.establecerEsquemaTeclado(ESQUEMAS_TECLADO.JUGADOR_1);
+          const v2 = asegurarVehiculoJugador2();
+          v2.establecerEsquemaTeclado(ESQUEMAS_TECLADO.JUGADOR_2);
+          v2.reiniciar({ x: 2.4, y: 0, z: 2, yaw: 0 });
+          v2.grupo.visible = true;
+          estadoJ2 = { cajas: 5, entregas: 0, multas: 0, puestosAtendidos: new Set() };
+        } else if (submodo === MODOS_CARRERA.SALA_P2P) {
+          const sala = obtenerEstadoSalaCarrera();
+          if (!sala.conectada) {
+            crearSalaCarrera('Jugador 1', { codigoSala: opts.codigoSala || null });
+          }
+        }
+        interfaz.ocultarMenuInicio();
+        iniciarMusicaAmbiente();
+        interfaz.transmitirWalkieTalkie(`¡Copa Repartidor Andino en marcha (${submodo})! Recuerda: Velocidad + Paquetes - Multas.`, { canal: 'CH-05 · COPA ANDINA' });
+      },
+      alSeleccionarMapa: mapaId => {
+        if (!enMenuInicio) {
+          cargarMapaConPantalla(mapaId, false);
+        }
+      },
+      alSiguienteMapa: mapaId => cargarMapaConPantalla(mapaId, true)
+    });
+
+    const colisiones = crearColisiones({
+      escena,
+      THREE,
+      vehiculo,
+      escenario,
+      obtenerHitboxVehiculo: () => vehiculo.obtenerHitbox(),
+      obtenerCajaVehiculo: () => vehiculo.obtenerCaja(),
+      obtenerObstaculos: () => escenario.obstaculos,
+      obtenerPosicionVehiculo: () => vehiculo.obtenerPosicion(),
+      obtenerInfoTerreno: (x, z) => escenario.obtenerInfoTerreno(x, z),
+      estaFueraDeLimites: pos => escenario.estaFueraDeLimites(pos),
+      cooldownSegundos: 1.25,
+      estaJugando: () => !enMenuInicio && !cargandoMapa && !interfaz.estaPausado() && obtenerResumenPartida().estado === 'jugando',
+      alRoce: () => {
+        interfaz.notificar('Roce en el borde: suspensión sacudida sin perder carga.', 'info');
+      },
+      alEsquiveCercano: ({ obstaculoId, distancia }) => {
+        const res = registrarEsquiveCercano(distancia, { obstaculoId });
+        if (res.ok) {
+          vehiculo.activarSlowMo({ duracion: 0.45, escala: 0.35, hitStop: 0 });
+          interfaz.notificar(`¡ESQUIVE AL LÍMITE (${distancia}m)! +80 pts · Slow-Mo`, 'exito');
+        }
+      },
+      alCambiarDebug: activo => {
+        interfaz.notificar(activo ? 'Visor OBB 85% (F3): activado.' : 'Visor OBB 85% (F3): desactivado.', 'info');
+      },
+      alAtropellarFaunaPeaton: evento => {
+        const multa = registrarMulta({ motivo: evento.motivoMulta || 'fauna' });
+        if (multa) {
+          interfaz.notificar(`¡Multa -S/ ${multa.monto}! Respeta la fauna y peatones con la bocina [H].`, 'peligro');
+        }
+      },
+      alChoqueTren: () => {
+        interfaz.notificar('¡IMPACTO FERROVIARIO! Detente cuando las barreras bajen.', 'peligro');
+      },
+      avisarChoque: ({ obstaculoId, fueraDeLimites, esCaida }) => {
+        if (registrarChoque({ obstaculoId, fueraDeLimites, esCaida })) {
+          const resumen = obtenerResumenPartida();
+          vehiculo.actualizarCarga(resumen.cajas);
+          if (resumen.estado === 'jugando') {
+            const detalle = fueraDeLimites ? 'Saliste de la ruta' : `Choque con ${obstaculoId}`;
+            interfaz.notificar(`${detalle}. Pierdes 1 caja.`, 'peligro');
+          }
+        } else {
+          const evento = obtenerUltimoEventoChoque();
+          if (evento && evento.absorbidoPorEscudo) {
+            vehiculo.establecerMejoras(obtenerGaraje().mejoras, evento.escudoRestante);
+            interfaz.notificar(`Parachoques Reforzado absorbió el impacto (escudos: ${evento.escudoRestante}).`, 'exito');
+          }
+        }
+      },
+      volverPuntoSeguro: () => {
+        vehiculo.volverPuntoSeguro();
+      }
+    });
+
+    async function cargarMapaConPantalla(mapaId, iniciarTrasCarga = false) {
+      if (cargandoMapa) {
+        return;
+      }
+      cargandoMapa = true;
+      const objetivoMapa = mapaId || interfaz.obtenerMapaSeleccionado();
+      try {
+        await interfaz.ejecutarCargaTematica(objetivoMapa, async reportarProgreso => {
+          await escenario.cargarMapaProgresivo(objetivoMapa, reportarProgreso);
+        });
+        colisiones.actualizarVisorDebug();
+        if (iniciarTrasCarga) {
+          enMenuInicio = false;
+          modoCarreraActivo = MODOS_CARRERA.INDIVIDUAL;
+          salirModoCarrera();
+          limpiarEntidadesCarrera();
+          vehiculo.grupo.visible = true;
+          interfaz.ocultarMenuInicio();
+          reiniciarJuego(false);
+          iniciarMusicaAmbiente();
+          interfaz.transmitirWalkieTalkie(obtenerConsejoDonRogelio(objetivoMapa, 0), { canal: 'CH-01 · DON ROGELIO' });
+          interfaz.solicitarPointerLock();
+        }
+      } finally {
+        cargandoMapa = false;
+      }
+    }
+
+    function iniciarJuego(mapaId) {
+      const objetivoMapa = mapaId || interfaz.obtenerMapaSeleccionado();
+      cargarMapaConPantalla(objetivoMapa, true);
+    }
+
+    function intentarEntrega() {
+      if (enMenuInicio || obtenerResumenPartida().estado !== 'jugando') {
+        return;
+      }
+      const estadoVehiculo = vehiculo.obtenerEstado();
+      const puesto = escenario.puestoEn(estadoVehiculo.x, estadoVehiculo.z);
+      if (!puesto) {
+        return;
+      }
+      if (esPuestoAtendido(puesto.id)) {
+        interfaz.notificar(`${puesto.nombre} ya fue atendido.`, 'info');
+        return;
+      }
+      if (!vehiculo.estaDetenido()) {
+        interfaz.notificar(`Detén la camioneta para entregar en ${puesto.nombre}.`, 'info');
+        return;
+      }
+      if (registrarEntrega(puesto.id, true)) {
+        escenario.marcarPuestoEntregado(puesto.id);
+        const resumen = obtenerResumenPartida();
+        if (resumen.estado === 'jugando') {
+          interfaz.notificar(`Entrega completada en ${puesto.nombre}.`, 'exito');
+        }
+      }
+    }
+
+    function reiniciarJuego(mostrarInicio = false) {
+      enMenuInicio = Boolean(mostrarInicio);
+      reiniciarPartida();
+      colisiones.reiniciar();
+      escenario.reiniciarPuestos();
+      vehiculo.establecerConfiguracionGaraje(obtenerGaraje());
+      vehiculo.reiniciar();
+      const resumen = obtenerResumenPartida();
+      vehiculo.actualizarCarga(resumen.cajas, { silencioso: true });
+      interfaz.reiniciar();
+      if (enMenuInicio) {
+        mostrarHubMenu3D();
+      } else {
+        vehiculo.grupo.visible = true;
+        interfaz.ocultarMenuInicio();
+      }
+      interfaz.actualizar({
+        resumen,
+        vehiculo: vehiculo.obtenerEstado(),
+        puestoActual: null,
+        esPuestoAtendido
+      });
+    }
+
+    window.addEventListener('keydown', evento => {
+      if (evento.repeat || enMenuInicio) {
+        return;
+      }
+      const tecla = evento.key.toLowerCase();
+      if (tecla === 'e') {
+        intentarEntrega();
+      } else if (tecla === 'h') {
+        reproducirBocina();
+        const estadoV = vehiculo.obtenerEstado();
+        const resBocina = escenario.aplicarBocina(
+          { x: estadoV.x, y: estadoV.y, z: estadoV.z },
+          estadoV.radioOndaBocina || 12
+        );
+        registrarUsoBocina(resBocina.afectados > 0 ? resBocina.afectados : 1);
+        if (resBocina.afectados > 0) {
+          interfaz.mostrarPopupFlotante('¡BOCINAZO LIMPIO!', 'exito', `Despejaste ${resBocina.afectados} obstáculo(s) vivo(s)`);
+          interfaz.notificar(`¡BOCINAZO LIMPIO! Despejaste ${resBocina.afectados} obstáculo(s) vivo(s).`, 'exito');
+        }
+      } else if (tecla === 'r') {
+        reiniciarJuego(false);
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      camara.aspect = window.innerWidth / window.innerHeight;
+      camara.updateProjectionMatrix();
+      camaraJ2.aspect = (window.innerWidth * 0.5) / window.innerHeight;
+      camaraJ2.updateProjectionMatrix();
+      renderizador.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    if (!esCinematicaVista()) {
+      reiniciarPartida(interfaz.obtenerMapaSeleccionado(), { enMenu: true });
+      reproducirIntroHistoria();
+    } else {
+      reiniciarJuego(true);
+    }
+
+    let tiempoAnterior = performance.now();
+    const pasoFijo = 1 / 60;
+    let acumulador = 0;
+
+    function bucle(ahora) {
+      const delta = Math.max(0, Math.min((ahora - tiempoAnterior) / 1000, 0.1));
+      tiempoAnterior = ahora;
+      acumulador += delta;
+
+      while (acumulador >= pasoFijo) {
+        const resumen = obtenerResumenPartida();
+        if (!enMenuInicio && !cargandoMapa && !interfaz.estaPausado() && !interfaz.estaEnCinematica() && resumen.estado === 'jugando') {
+          const tiempoEscalado = aplicarEscalaTiempo(pasoFijo);
+          const dtSim = tiempoEscalado.dtEscalado;
+          if (!tiempoEscalado.enHitStop && dtSim > 0) {
+            vehiculo.actualizar(dtSim);
+            const estadoV = vehiculo.obtenerEstado();
+            const infoTerreno = escenario.obtenerInfoTerreno(estadoV.x, estadoV.z);
+            const estadoClima = escenario.obtenerEstadoClima();
+            actualizarPartida(dtSim, {
+              velocidad: estadoV.velocidad,
+              acelerando: !estadoV.detenido,
+              enTurbo: Boolean(estadoV.turboActivo),
+              derrapando: Boolean(estadoV.derrapando),
+              enCarretera: Boolean(infoTerreno.enCarretera),
+              enPuente: Boolean(infoTerreno.enPuente),
+              vehiculoId: estadoV.vehiculoId,
+              clima: {
+                viento: Math.min(1, Math.abs(estadoClima.vientoLateral || 0) / 4),
+                lluvia: estadoClima.tipoParticulas === 'lluvia' ? 0.85 : 0
+              },
+              posicion: { x: estadoV.x, y: estadoV.y, z: estadoV.z },
+              carga: vehiculo.obtenerEstadoCargaVehiculo()
+            });
+            const choco = colisiones.actualizar(dtSim);
+            if (!choco) {
+              const cajaAmplia = vehiculo.obtenerCaja(1.1);
+              const lejosDeObstaculos = !escenario.obstaculos.some(o => intersectan(cajaAmplia, o.caja));
+              if (lejosDeObstaculos) {
+                vehiculo.guardarPuntoSeguro();
+              }
+            }
+
+            const modoCarrera = obtenerEstadoModoCarrera();
+            if (modoCarrera.activo) {
+              const eco = obtenerEconomia();
+              const resActual = obtenerResumenPartida();
+              actualizarParticipanteCarrera('jugador-1', {
+                x: estadoV.x,
+                y: estadoV.y,
+                z: estadoV.z,
+                yaw: estadoV.yaw,
+                velocidadKmh: estadoV.velocidadKmh,
+                cajas: resActual.cajas,
+                entregas: resActual.entregas,
+                multas: eco.multasTurno,
+                terminado: resActual.estado !== 'jugando'
+              });
+
+              if (modoCarreraActivo === MODOS_CARRERA.CARRERA_IA && repartidoresIA) {
+                const estadosIA = repartidoresIA.actualizar(dtSim, {
+                  obstaculos: escenario.obstaculos,
+                  puestos: escenario.obtenerPuestos()
+                });
+                for (const iaItem of estadosIA) {
+                  actualizarParticipanteCarrera(iaItem.id, iaItem);
+                }
+              } else if (modoCarreraActivo === MODOS_CARRERA.PANTALLA_DIVIDIDA && vehiculoJ2) {
+                const est2 = vehiculoJ2.actualizar(dtSim, null, null, estadoJ2.cajas);
+                actualizarParticipanteCarrera('jugador-2', {
+                  x: est2.x,
+                  y: est2.y,
+                  z: est2.z,
+                  yaw: est2.yaw,
+                  velocidadKmh: est2.velocidadKmh,
+                  cajas: estadoJ2.cajas,
+                  entregas: estadoJ2.entregas,
+                  multas: estadoJ2.multas,
+                  terminado: estadoJ2.entregas >= 3
+                });
+              } else if (modoCarreraActivo === MODOS_CARRERA.SALA_P2P) {
+                tiempoEnvioP2P += dtSim;
+                if (tiempoEnvioP2P >= 0.08) {
+                  tiempoEnvioP2P = 0;
+                  enviarEstadoSalaCarrera({
+                    vehiculoId: estadoV.vehiculoId,
+                    pinturaId: estadoV.pinturaId,
+                    x: estadoV.x,
+                    y: estadoV.y,
+                    z: estadoV.z,
+                    yaw: estadoV.yaw,
+                    velocidad: estadoV.velocidad,
+                    velocidadKmh: estadoV.velocidadKmh,
+                    cajas: resActual.cajas,
+                    entregas: resActual.entregas,
+                    multas: eco.multasTurno,
+                    terminado: resActual.estado !== 'jugando'
+                  });
+                }
+                const sala = obtenerEstadoSalaCarrera();
+                for (const peer of sala.peers) {
+                  let ghost = vehiculosRemotosP2P.get(peer.peerId);
+                  if (!ghost) {
+                    ghost = crearVehiculoRemotoP2P(escena, {
+                      vehiculoInicial: peer.vehiculoId,
+                      pinturaInicial: peer.pinturaId
+                    });
+                    vehiculosRemotosP2P.set(peer.peerId, ghost);
+                  }
+                  ghost.grupo.visible = true;
+                  ghost.aplicarEstadoRemoto(peer);
+                  ghost.actualizarInterpolacion(dtSim);
+                  actualizarParticipanteCarrera(peer.peerId, {
+                    nombre: peer.nombre,
+                    esRemoto: true,
+                    vehiculoId: peer.vehiculoId,
+                    pinturaId: peer.pinturaId,
+                    x: peer.x,
+                    y: peer.y,
+                    z: peer.z,
+                    yaw: peer.yaw,
+                    velocidadKmh: peer.velocidadKmh,
+                    cajas: peer.cajas,
+                    entregas: peer.entregas,
+                    multas: peer.multas,
+                    terminado: peer.terminado
+                  });
+                }
+              }
+
+              if (obtenerResumenPartida().estado !== 'jugando' && !modoCarrera.finalizada) {
+                finalizarModoCarrera();
+              }
+            }
+          }
+        }
+        acumulador -= pasoFijo;
+      }
+
+      if (colisiones.estaDebugHitboxesActivo()) {
+        colisiones.actualizarVisorDebug();
+      }
+
+      escenario.actualizar(delta, ahora / 1000, vehiculo.obtenerEstado());
+      const usarSplitScreen =
+        !enMenuInicio &&
+        !interfaz.estaEnCinematica() &&
+        !interfaz.estaModoTrailerActivo() &&
+        modoCarreraActivo === MODOS_CARRERA.PANTALLA_DIVIDIDA &&
+        Boolean(vehiculoJ2);
+
+      if (interfaz.estaEnCinematica()) {
+        const estadoCine = escenario.actualizarCinematicaIntro(camara, delta);
+        interfaz.actualizarCinematicaIntro(estadoCine);
+      } else if (enMenuInicio && escenario.obtenerModoEscenario() === 'hub') {
+        escenario.actualizarCamaraHub(camara, delta);
+      } else if (interfaz.estaModoTrailerActivo()) {
+        interfaz.actualizarCamaraTrailer(camara, vehiculo.obtenerEstado(), delta);
+      } else {
+        vehiculo.actualizarCamara(camara, delta);
+        if (usarSplitScreen) {
+          vehiculoJ2.actualizarCamara(camaraJ2, delta);
+        }
+      }
+
+      if (usarSplitScreen) {
+        renderizarPantallaDividida(renderizador, escena, camara, camaraJ2, window.innerWidth, window.innerHeight);
+      } else {
+        camara.aspect = window.innerWidth / window.innerHeight;
+        camara.updateProjectionMatrix();
+        renderizador.render(escena, camara);
+      }
+
+      const estadoVehiculo = vehiculo.obtenerEstado();
+      const puestoActual = enMenuInicio ? null : escenario.puestoEn(estadoVehiculo.x, estadoVehiculo.z);
+      const rivalesRadar = [];
+      if (modoCarreraActivo === MODOS_CARRERA.CARRERA_IA && repartidoresIA) {
+        for (const item of repartidoresIA.obtenerEstados()) {
+          rivalesRadar.push(item);
+        }
+      } else if (usarSplitScreen && vehiculoJ2) {
+        const est2 = vehiculoJ2.obtenerEstado();
+        rivalesRadar.push({ id: 'jugador-2', esJugador2: true, x: est2.x, z: est2.z });
+      } else if (modoCarreraActivo === MODOS_CARRERA.SALA_P2P) {
+        for (const peer of obtenerEstadoSalaCarrera().peers) {
+          rivalesRadar.push({ id: peer.peerId, esRemoto: true, x: peer.x, z: peer.z });
+        }
+      }
+      const climaEsc = escenario.obtenerEstadoClima();
+      const alertaClima =
+        climaEsc.tipoParticulas === 'viento'
+          ? '¡Ráfagas laterales en el Puente del Abismo! Contravolantea con calma, sobrino.'
+          : climaEsc.tipoParticulas === 'lluvia'
+            ? '¡Lluvia tropical activa! Cuidado con los charcos y el aquaplaning.'
+            : climaEsc.tipoParticulas === 'ceniza'
+              ? '¡Lluvia volcánica! Esquiva los anillos de rocas incandescentes.'
+              : '';
+      interfaz.actualizar({
+        resumen: obtenerResumenPartida(),
+        vehiculo: estadoVehiculo,
+        vehiculoJugador2: usarSplitScreen && vehiculoJ2 ? { ...vehiculoJ2.obtenerEstado(), cajas: estadoJ2.cajas, entregas: estadoJ2.entregas } : null,
+        puestoActual,
+        puestos: escenario.obtenerPuestos(),
+        trafico: escenario.obtenerTraficoVivo(),
+        rivales: rivalesRadar,
+        clima: { ...climaEsc, alerta: alertaClima },
+        modoCarrera: obtenerEstadoModoCarrera(),
+        obtenerCentroCarretera: z => escenario.obtenerInfoTerreno(0, z).centroX || 0,
+        esPuestoAtendido
+      });
+
+      requestAnimationFrame(bucle);
+    }
+
+    requestAnimationFrame(bucle);
+  </script>
+</body>
+</html>

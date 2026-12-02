@@ -1,0 +1,6061 @@
+import * as THREE from 'three';
+import { crearCajaAABB } from './colisiones.js';
+
+export const ANCHO_CARRETERA = 8;
+export const LARGO_CARRETERA = 320;
+export const PUENTE = { zInicio: -120, zFin: -160 };
+export const BONO_TIEMPO_INFINITO = 18;
+export const PASO_MULTIPLICADOR_INFINITO = 0.5;
+export const LARGO_SEGMENTO_INFINITO = 90;
+export const RADIO_BOCINA_BASE = 12;
+export const CLIMAS_BIOMA = Object.freeze([
+  'soleado',
+  'ventoso',
+  'helado',
+  'nocturno',
+  'lluvia',
+  'dorado',
+  'caverna',
+  'festivo',
+  'industrial',
+  'volcanico'
+]);
+
+const COLOR_PENDIENTE = 0xf59e0b;
+const COLOR_COMPLETADO = 0x10b981;
+
+const DIMENSIONES_OBSTACULO = {
+  roca: { radio: 1.08, ancho: 2.1, largo: 2.1, alto: 1.65 },
+  barril: { radio: 0.52, ancho: 1.0, largo: 1.0, alto: 1.18 },
+  tronco: { radio: 1.8, ancho: 3.6, largo: 0.96, alto: 0.96 },
+  barrera: { radio: 1.6, ancho: 3.2, largo: 0.72, alto: 1.25 },
+  peaton: { radio: 0.55, ancho: 0.85, largo: 0.85, alto: 1.75 },
+  llama: { radio: 0.78, ancho: 1.15, largo: 1.65, alto: 1.7 },
+  perro: { radio: 0.52, ancho: 0.65, largo: 1.15, alto: 0.85 },
+  'auto-lento': { radio: 1.45, ancho: 2.0, largo: 4.1, alto: 1.55 },
+  quitanieves: { radio: 1.75, ancho: 2.5, largo: 5.2, alto: 2.2 },
+  'auto-contrario': { radio: 1.45, ancho: 2.0, largo: 4.1, alto: 1.55 },
+  tren: { radio: 2.6, ancho: 18.0, largo: 3.1, alto: 3.8 },
+  'barrera-ferroviaria': { radio: 2.0, ancho: 7.4, largo: 0.45, alto: 1.2 },
+  vagoneta: { radio: 1.1, ancho: 1.8, largo: 1.5, alto: 1.35 },
+  'bola-nieve': { radio: 1.25, ancho: 2.3, largo: 2.3, alto: 2.3 },
+  'roca-volcanica': { radio: 1.15, ancho: 2.1, largo: 2.1, alto: 2.0 },
+  desprendimiento: { radio: 1.1, ancho: 2.0, largo: 2.0, alto: 1.8 }
+};
+
+const COLORES_CONFETI = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0x6a4c93, 0xff924c];
+
+function limitar(valor, minimo, maximo) {
+  return Math.max(minimo, Math.min(maximo, valor));
+}
+
+function crearAzar(semilla) {
+  let valor = semilla >>> 0;
+  return function () {
+    valor = (valor * 1664525 + 1013904223) % 4294967296;
+    return valor / 4294967296;
+  };
+}
+
+function crearCanvas(ancho, alto) {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+    return null;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = ancho;
+  canvas.height = alto;
+  return canvas;
+}
+
+function configurarTextura(textura, repetirX = 1, repetirY = 1) {
+  textura.colorSpace = THREE.SRGBColorSpace;
+  textura.wrapS = THREE.RepeatWrapping;
+  textura.wrapT = THREE.RepeatWrapping;
+  textura.repeat.set(repetirX, repetirY);
+  textura.needsUpdate = true;
+  return textura;
+}
+
+function crearTexturaCielo(paleta, conEstrellas, registrar) {
+  const canvas = crearCanvas(512, 512);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  const gradiente = ctx.createLinearGradient(0, 0, 0, 512);
+  gradiente.addColorStop(0, paleta.cenit);
+  gradiente.addColorStop(0.46, paleta.medio);
+  gradiente.addColorStop(0.72, paleta.horizonte);
+  gradiente.addColorStop(1, paleta.sueloCielo);
+  ctx.fillStyle = gradiente;
+  ctx.fillRect(0, 0, 512, 512);
+
+  if (conEstrellas) {
+    const azar = crearAzar(9121);
+    for (let i = 0; i < 220; i++) {
+      const x = azar() * 512;
+      const y = azar() * 250;
+      const r = 0.7 + azar() * 1.8;
+      ctx.fillStyle = `rgba(255, 248, 220, ${0.45 + azar() * 0.55})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const luna = ctx.createRadialGradient(380, 118, 6, 380, 118, 42);
+    luna.addColorStop(0, 'rgba(255, 250, 224, 1)');
+    luna.addColorStop(0.35, 'rgba(255, 236, 179, 0.65)');
+    luna.addColorStop(1, 'rgba(255, 236, 179, 0)');
+    ctx.fillStyle = luna;
+    ctx.beginPath();
+    ctx.arc(380, 118, 42, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    const solGrad = ctx.createRadialGradient(130, 195, 10, 130, 195, 95);
+    solGrad.addColorStop(0, 'rgba(255, 250, 225, 0.95)');
+    solGrad.addColorStop(0.4, 'rgba(255, 222, 148, 0.45)');
+    solGrad.addColorStop(1, 'rgba(255, 222, 148, 0)');
+    ctx.fillStyle = solGrad;
+    ctx.beginPath();
+    ctx.arc(130, 195, 95, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const textura = new THREE.CanvasTexture(canvas);
+  textura.colorSpace = THREE.SRGBColorSpace;
+  textura.needsUpdate = true;
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaAsfalto(paleta, registrar) {
+  const canvas = crearCanvas(512, 512);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = paleta.base;
+  ctx.fillRect(0, 0, 512, 512);
+
+  const azar = crearAzar(301);
+  for (let i = 0; i < 2400; i++) {
+    const x = azar() * 512;
+    const y = azar() * 512;
+    const tam = 1 + azar() * 3.2;
+    ctx.fillStyle = azar() > 0.5 ? paleta.granoClaro : paleta.granoOscuro;
+    ctx.fillRect(x, y, tam, tam);
+  }
+
+  ctx.fillStyle = paleta.huella;
+  ctx.fillRect(118, 0, 74, 512);
+  ctx.fillRect(320, 0, 74, 512);
+
+  ctx.fillStyle = paleta.borde;
+  ctx.fillRect(18, 0, 16, 512);
+  ctx.fillRect(478, 0, 16, 512);
+
+  ctx.fillStyle = paleta.lineaCentral;
+  for (let y = 20; y < 512; y += 128) {
+    ctx.fillRect(246, y, 20, 76);
+  }
+
+  if (paleta.escarcha) {
+    ctx.fillStyle = 'rgba(226, 242, 255, 0.28)';
+    for (let i = 0; i < 36; i++) {
+      const lado = i % 2 === 0 ? 0 : 454;
+      ctx.fillRect(lado + azar() * 42, azar() * 512, 16 + azar() * 24, 18 + azar() * 36);
+    }
+  }
+
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 1, 42);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaMadera(registrar) {
+  const canvas = crearCanvas(512, 512);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#9c6639';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const azar = crearAzar(411);
+  const filas = 8;
+  const altoTablon = 512 / filas;
+  for (let f = 0; f < filas; f++) {
+    const y = f * altoTablon;
+    const tonos = ['#a86f3e', '#945e33', '#b37a47', '#8b572f'];
+    ctx.fillStyle = tonos[f % tonos.length];
+    ctx.fillRect(0, y + 2, 512, altoTablon - 4);
+
+    ctx.strokeStyle = 'rgba(72, 42, 18, 0.34)';
+    ctx.lineWidth = 2;
+    for (let v = 0; v < 5; v++) {
+      ctx.beginPath();
+      const yVeta = y + 8 + v * 11 + azar() * 4;
+      ctx.moveTo(0, yVeta);
+      ctx.bezierCurveTo(170, yVeta + (azar() - 0.5) * 8, 340, yVeta + (azar() - 0.5) * 8, 512, yVeta);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#4e2f16';
+    ctx.fillRect(0, y, 512, 4);
+
+    ctx.fillStyle = '#3b2d26';
+    for (const nx of [26, 486]) {
+      ctx.beginPath();
+      ctx.arc(nx, y + altoTablon * 0.32, 4, 0, Math.PI * 2);
+      ctx.arc(nx, y + altoTablon * 0.72, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 1, 6);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaMetal(registrar) {
+  const canvas = crearCanvas(256, 256);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#5c6b7a';
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = '#3f4c59';
+  ctx.lineWidth = 4;
+  for (let i = 0; i <= 256; i += 64) {
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(256, i);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 256);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#7e90a1';
+  for (let y = 16; y < 256; y += 32) {
+    for (let x = 16; x < 256; x += 32) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-6, -2, 12, 4);
+      ctx.restore();
+    }
+  }
+
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(0, 0, 14, 256);
+  ctx.fillRect(242, 0, 14, 256);
+
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 1, 10);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaPiedraPuente(registrar) {
+  const canvas = crearCanvas(256, 256);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#48413a';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const tonos = ['#6d6155', '#5f554b', '#7a6d5f', '#564c43'];
+  const filas = 8;
+  const cols = 4;
+  const h = 256 / filas;
+  const w = 256 / cols;
+  for (let r = 0; r < filas; r++) {
+    const desp = (r % 2) * (w * 0.5);
+    for (let c = -1; c <= cols; c++) {
+      ctx.fillStyle = tonos[(r * 3 + c + 4) % tonos.length];
+      ctx.fillRect(c * w + desp + 2, r * h + 2, w - 4, h - 4);
+    }
+  }
+
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 2, 10);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaRocaAndina(colores, registrar) {
+  const canvas = crearCanvas(512, 512);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = colores[0];
+  ctx.fillRect(0, 0, 512, 512);
+
+  const azar = crearAzar(521);
+  let y = 0;
+  let indice = 0;
+  while (y < 512) {
+    const alto = 26 + azar() * 44;
+    ctx.fillStyle = colores[indice % colores.length];
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    for (let x = 0; x <= 512; x += 64) {
+      ctx.lineTo(x, y + (azar() - 0.5) * 14);
+    }
+    ctx.lineTo(512, y + alto + 12);
+    ctx.lineTo(0, y + alto + 12);
+    ctx.closePath();
+    ctx.fill();
+    y += alto;
+    indice += 1;
+  }
+
+  for (let i = 0; i < 600; i++) {
+    ctx.fillStyle = azar() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(25,18,12,0.12)';
+    ctx.fillRect(azar() * 512, azar() * 512, 4 + azar() * 10, 3 + azar() * 6);
+  }
+
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 2, 2);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaTerreno(paleta, registrar) {
+  const canvas = crearCanvas(512, 512);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = paleta.base;
+  ctx.fillRect(0, 0, 512, 512);
+
+  const azar = crearAzar(733);
+  for (let i = 0; i < 160; i++) {
+    ctx.fillStyle = i % 2 === 0 ? paleta.manchaA : paleta.manchaB;
+    ctx.beginPath();
+    ctx.ellipse(
+      azar() * 512,
+      azar() * 512,
+      14 + azar() * 34,
+      10 + azar() * 24,
+      azar() * Math.PI,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+
+  for (let i = 0; i < 800; i++) {
+    ctx.fillStyle = paleta.detalle;
+    ctx.fillRect(azar() * 512, azar() * 512, 3 + azar() * 5, 2 + azar() * 4);
+  }
+
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 18, 18);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaNieve(registrar) {
+  const canvas = crearCanvas(256, 256);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#f4f8ff';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const azar = crearAzar(819);
+  for (let i = 0; i < 90; i++) {
+    ctx.fillStyle = 'rgba(191, 219, 254, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(azar() * 256, azar() * 256, 12 + azar() * 24, 6 + azar() * 14, azar(), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 240; i++) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.fillRect(azar() * 256, azar() * 256, 2.5, 2.5);
+  }
+
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 3, 3);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaHielo(registrar) {
+  const canvas = crearCanvas(256, 256);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#9be7ff';
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.lineWidth = 6;
+  for (let i = -256; i < 512; i += 44) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + 150, 256);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+  ctx.lineWidth = 2;
+  const azar = crearAzar(991);
+  for (let i = 0; i < 28; i++) {
+    const x = azar() * 256;
+    const y = azar() * 256;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (azar() - 0.5) * 44, y + (azar() - 0.5) * 44);
+    ctx.stroke();
+  }
+
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 1, 5);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaAguayo(registrar) {
+  const canvas = crearCanvas(512, 128);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  const bandas = [
+    { y: 0, h: 18, color: '#d90429' },
+    { y: 18, h: 14, color: '#ffbe0b' },
+    { y: 32, h: 14, color: '#00b4d8' },
+    { y: 46, h: 36, color: '#8338ec' },
+    { y: 82, h: 14, color: '#ff006e' },
+    { y: 96, h: 14, color: '#38b000' },
+    { y: 110, h: 18, color: '#d90429' }
+  ];
+  for (const banda of bandas) {
+    ctx.fillStyle = banda.color;
+    ctx.fillRect(0, banda.y, 512, banda.h);
+  }
+
+  for (let x = 16; x < 512; x += 32) {
+    ctx.fillStyle = '#fff8e7';
+    ctx.beginPath();
+    ctx.moveTo(x, 50);
+    ctx.lineTo(x + 12, 64);
+    ctx.lineTo(x, 78);
+    ctx.lineTo(x - 12, 64);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#ffbe0b';
+    ctx.beginPath();
+    ctx.moveTo(x, 56);
+    ctx.lineTo(x + 6, 64);
+    ctx.lineTo(x, 72);
+    ctx.lineTo(x - 6, 64);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = '#fff8e7';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let x = 0; x <= 512; x += 16) {
+    const y = x % 32 === 0 ? 21 : 29;
+    if (x === 0) {
+      ctx.moveTo(x, y);
+    } else {
+      ctx.lineTo(x, y);
+    }
+  }
+  ctx.stroke();
+
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 1, 1);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaBarril(registrar) {
+  const canvas = crearCanvas(256, 256);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ea580c';
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 92, 256, 72);
+
+  ctx.fillStyle = '#1f2937';
+  for (let x = -64; x < 320; x += 44) {
+    ctx.beginPath();
+    ctx.moveTo(x, 92);
+    ctx.lineTo(x + 22, 92);
+    ctx.lineTo(x + 48, 164);
+    ctx.lineTo(x + 26, 164);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#9a3412';
+  ctx.fillRect(0, 24, 256, 14);
+  ctx.fillRect(0, 218, 256, 14);
+
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 1, 1);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaRampa(registrar) {
+  const canvas = crearCanvas(256, 256);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#b45309';
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.fillStyle = '#fde047';
+  for (let y = 32; y < 256; y += 72) {
+    ctx.beginPath();
+    ctx.moveTo(128, y);
+    ctx.lineTo(222, y + 42);
+    ctx.lineTo(192, y + 42);
+    ctx.lineTo(128, y + 16);
+    ctx.lineTo(64, y + 42);
+    ctx.lineTo(34, y + 42);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(0, 0, 18, 256);
+  ctx.fillRect(238, 0, 18, 256);
+
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 1, 2);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaRio(paleta, registrar) {
+  const canvas = crearCanvas(512, 512);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = paleta.base;
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let y = 0; y < 512; y += 32) {
+    ctx.strokeStyle = paleta.onda;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    for (let x = 0; x <= 512; x += 32) {
+      const oy = Math.sin((x / 512) * Math.PI * 4 + y * 0.1) * 8;
+      if (x === 0) {
+        ctx.moveTo(x, y + oy);
+      } else {
+        ctx.lineTo(x, y + oy);
+      }
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = paleta.espuma;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    for (let x = 0; x <= 512; x += 32) {
+      const oy = Math.sin((x / 512) * Math.PI * 4 + y * 0.1 + 1.2) * 6;
+      if (x === 0) {
+        ctx.moveTo(x, y + 14 + oy);
+      } else {
+        ctx.lineTo(x, y + 14 + oy);
+      }
+    }
+    ctx.stroke();
+  }
+
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 10, 2);
+  registrar(textura);
+  return textura;
+}
+
+function dibujarRectanguloRedondeado(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function pintarCartelPuesto(canvas, texto, completado) {
+  if (!canvas) {
+    return;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const colorFondo = completado ? 'rgba(6, 78, 59, 0.92)' : 'rgba(30, 41, 59, 0.9)';
+  const colorBorde = completado ? '#34d399' : '#fbbf24';
+  const colorSub = completado ? '#a7f3d0' : '#fde68a';
+
+  dibujarRectanguloRedondeado(ctx, 14, 14, 484, 132, 26);
+  ctx.fillStyle = colorFondo;
+  ctx.fill();
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = colorBorde;
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 58px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(texto, 256, 66);
+
+  ctx.fillStyle = colorSub;
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText(completado ? 'ENTREGADO' : 'ZONA DE ENTREGA', 256, 114);
+}
+
+function crearCartelInteractivo(texto, registrar) {
+  const canvas = crearCanvas(512, 160);
+  pintarCartelPuesto(canvas, texto, false);
+  const textura = canvas ? new THREE.CanvasTexture(canvas) : null;
+  if (textura) {
+    textura.colorSpace = THREE.SRGBColorSpace;
+    registrar(textura);
+  }
+  const material = new THREE.SpriteMaterial({
+    map: textura || null,
+    transparent: true,
+    depthWrite: false
+  });
+  registrar(material);
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(7.4, 2.3, 1);
+  return {
+    sprite,
+    actualizarEstado(completado) {
+      if (canvas && textura) {
+        pintarCartelPuesto(canvas, texto, completado);
+        textura.needsUpdate = true;
+      }
+    }
+  };
+}
+
+function calcularCentroCarreteraMapa(mapa, z) {
+  const puente = mapa.puente;
+  const inicioPre = -14;
+  const finPre = puente.zInicio + 12;
+  if (z < inicioPre && z > finPre) {
+    const t = limitar((inicioPre - z) / (inicioPre - finPre), 0, 1);
+    const envolvente = Math.pow(Math.sin(t * Math.PI), 2);
+    return envolvente * mapa.amplitudPre * Math.sin(t * Math.PI * mapa.frecuenciaPre);
+  }
+
+  const inicioPost = puente.zFin - 12;
+  const finPost = -LARGO_CARRETERA + 10;
+  if (z < inicioPost && z > finPost) {
+    const t = limitar((inicioPost - z) / (inicioPost - finPost), 0, 1);
+    const envolvente = Math.pow(Math.sin(t * Math.PI), 2);
+    return envolvente * mapa.amplitudPost * Math.sin(t * Math.PI * mapa.frecuenciaPost + mapa.fasePost);
+  }
+
+  return 0;
+}
+
+function calcularAlturaRampaMapa(mapa, x, z) {
+  if (!mapa.rampas || mapa.rampas.length === 0) {
+    return { altura: 0, enRampa: false };
+  }
+  const cx = calcularCentroCarreteraMapa(mapa, z);
+  if (Math.abs(x - cx) > ANCHO_CARRETERA * 0.5 + 0.6) {
+    return { altura: 0, enRampa: false };
+  }
+  for (const rampa of mapa.rampas) {
+    const zInicio = rampa.zCentro + rampa.largo * 0.5;
+    const zFin = rampa.zCentro - rampa.largo * 0.5;
+    if (z <= zInicio && z >= zFin) {
+      const u = limitar((zInicio - z) / rampa.largo, 0, 1);
+      if (u <= 0.72) {
+        const subida = u / 0.72;
+        return { altura: rampa.alto * (0.5 - 0.5 * Math.cos(subida * Math.PI)), enRampa: true };
+      }
+      const bajada = (u - 0.72) / 0.28;
+      return { altura: rampa.alto * Math.cos(bajada * Math.PI * 0.5), enRampa: true };
+    }
+  }
+  return { altura: 0, enRampa: false };
+}
+
+function construirPuestosDeMapa(mapa) {
+  return mapa.puestosBase.map(base => {
+    const cx = calcularCentroCarreteraMapa(mapa, base.z);
+    const x = limitar(cx + base.lado * (ANCHO_CARRETERA * 0.5 + 3.4), -11.4, 11.4);
+    return {
+      id: base.id,
+      nombre: base.nombre,
+      color: COLOR_PENDIENTE,
+      lado: base.lado,
+      x: Number(x.toFixed(2)),
+      z: base.z,
+      radio: base.radio || 4.6
+    };
+  });
+}
+
+const DEFINICIONES_MAPAS = [
+  {
+    id: 'valle-del-condor',
+    nombre: 'Valle del Cóndor',
+    subtitulo: 'Día Soleado · Feria y Llamas',
+    clima: 'soleado',
+    tipoClimaParticulas: 'ninguno',
+    intensidadClima: 0,
+    vientoBase: 0,
+    temaMusical: 'quena-alegre',
+    dificultad: 'Normal',
+    descripcion: 'Puestos de feria coloridos, llamas cruzando, perros callejeros, puente de piedra/colgante y cielo soleado.',
+    semilla: 107,
+    puente: { zInicio: -120, zFin: -160, ancho: ANCHO_CARRETERA + 2.4, tipo: 'colgante' },
+    amplitudPre: 2.8,
+    frecuenciaPre: 2.0,
+    amplitudPost: 3.1,
+    frecuenciaPost: 2.0,
+    fasePost: 0.35,
+    velocidadViento: 1.0,
+    nieblaColor: 0x9ed8f5,
+    nieblaDensidad: 0.0028,
+    fondoColor: 0x7bc7f0,
+    cielo: {
+      cenit: '#2d8be8',
+      medio: '#6ec4f8',
+      horizonte: '#fce3b4',
+      sueloCielo: '#e8c49a'
+    },
+    estrellas: false,
+    luces: {
+      hemiCielo: 0x9fe0ff,
+      hemiTierra: 0xb67a4e,
+      hemiIntensidad: 1.15,
+      solColor: 0xfff0cc,
+      solIntensidad: 2.15,
+      solPos: [-75, 110, 55]
+    },
+    asfalto: {
+      base: '#3e4451',
+      granoClaro: 'rgba(255,255,255,0.06)',
+      granoOscuro: 'rgba(15,23,42,0.14)',
+      huella: 'rgba(25,30,40,0.2)',
+      borde: '#f8fafc',
+      lineaCentral: '#facc15',
+      escarcha: false
+    },
+    terreno: {
+      base: '#6da34d',
+      manchaA: 'rgba(132, 195, 86, 0.45)',
+      manchaB: 'rgba(84, 138, 60, 0.4)',
+      detalle: 'rgba(222, 240, 152, 0.25)'
+    },
+    rocaColores: ['#8e6e58', '#a67f62', '#7a6254', '#b88f6c'],
+    rio: { base: '#0ea5e9', onda: '#38bdf8', espuma: 'rgba(240, 249, 255, 0.85)', emisivo: 0x0369a1 },
+    nubeColor: 0xfffdf7,
+    nubeOpacidad: 0.94,
+    arbolColores: [0x22c55e, 0x65a30d, 0x16a34a],
+    arbolNevado: false,
+    tipoVegetacion: 'andino',
+    conFaroles: false,
+    conFeria: true,
+    conAntorchas: false,
+    conGuirnaldas: false,
+    conLava: false,
+    tramosHielo: [],
+    tramosCharcos: [],
+    tramosBarro: [],
+    tramosTunel: [],
+    rampas: [],
+    barrerasMoviles: [],
+    crucesTren: [],
+    peligrosEspeciales: [],
+    traficoVivo: [
+      { id: 'llama-cruce-1', tipo: 'llama', categoria: 'fauna', z: -48, modo: 'cruce', velocidad: 1.85, fase: 0.4, amplitud: 4.8 },
+      { id: 'perro-callejero-1', tipo: 'perro', categoria: 'fauna', z: -92, modo: 'cruce', velocidad: 2.6, fase: 1.5, amplitud: 4.6 },
+      { id: 'llama-cruce-2', tipo: 'llama', categoria: 'fauna', z: -186, modo: 'cruce', velocidad: 1.75, fase: 2.3, amplitud: 4.8 },
+      { id: 'perro-callejero-2', tipo: 'perro', categoria: 'fauna', z: -244, modo: 'cruce', velocidad: 2.75, fase: 0.9, amplitud: 4.5 },
+      { id: 'auto-lento-valle-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -60, carril: 1.8, velocidad: 5.2, sentido: -1, zMin: -112, zMax: -18 }
+    ],
+    puestosBase: [
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -70, radio: 4.6 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -200, radio: 4.6 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -290, radio: 4.6 }
+    ],
+    obstaculos: [
+      { tipo: 'roca', offsetX: -2.1, z: -30 },
+      { tipo: 'barril', offsetX: 2.4, z: -44 },
+      { tipo: 'roca', offsetX: 1.9, z: -55 },
+      { tipo: 'tronco', offsetX: -1.6, z: -86, rotacionY: 0.14 },
+      { tipo: 'barril', offsetX: 2.2, z: -102 },
+      { tipo: 'barril', offsetX: -1.9, z: -135 },
+      { tipo: 'roca', offsetX: 1.8, z: -149 },
+      { tipo: 'roca', offsetX: -2.3, z: -176 },
+      { tipo: 'tronco', offsetX: 1.6, z: -218, rotacionY: -0.16 },
+      { tipo: 'barril', offsetX: -2.2, z: -234 },
+      { tipo: 'roca', offsetX: 2.1, z: -252 },
+      { tipo: 'barril', offsetX: -2.0, z: -270 },
+      { tipo: 'roca', offsetX: -1.8, z: -306 }
+    ]
+  },
+  {
+    id: 'puente-del-abismo',
+    nombre: 'Puente del Abismo',
+    subtitulo: 'Atardecer Ventoso · Ráfagas y Desprendimientos',
+    clima: 'ventoso',
+    tipoClimaParticulas: 'viento',
+    intensidadClima: 1.0,
+    vientoBase: 4.8,
+    temaMusical: 'viento-epico',
+    dificultad: 'Media',
+    descripcion: 'Puente colgante extenso sobre el abismo con ráfagas de viento lateral visibles y desprendimientos anunciados.',
+    semilla: 151,
+    puente: { zInicio: -96, zFin: -204, ancho: ANCHO_CARRETERA + 1.4, tipo: 'colgante' },
+    amplitudPre: 2.2,
+    frecuenciaPre: 1.5,
+    amplitudPost: 2.6,
+    frecuenciaPost: 2.0,
+    fasePost: 0.7,
+    velocidadViento: 2.65,
+    nieblaColor: 0xe69f73,
+    nieblaDensidad: 0.0033,
+    fondoColor: 0xd97b59,
+    cielo: {
+      cenit: '#2d2458',
+      medio: '#b85358',
+      horizonte: '#ff9d52',
+      sueloCielo: '#d47c4a'
+    },
+    estrellas: false,
+    luces: {
+      hemiCielo: 0xffb380,
+      hemiTierra: 0x6b4534,
+      hemiIntensidad: 1.1,
+      solColor: 0xff9b4c,
+      solIntensidad: 2.25,
+      solPos: [-120, 48, -60]
+    },
+    asfalto: {
+      base: '#3b3f4a',
+      granoClaro: 'rgba(255,214,170,0.08)',
+      granoOscuro: 'rgba(15,23,42,0.18)',
+      huella: 'rgba(28,32,42,0.24)',
+      borde: '#fde68a',
+      lineaCentral: '#f97316',
+      escarcha: false
+    },
+    terreno: {
+      base: '#8a6240',
+      manchaA: 'rgba(164, 114, 72, 0.45)',
+      manchaB: 'rgba(98, 64, 42, 0.45)',
+      detalle: 'rgba(245, 198, 148, 0.28)'
+    },
+    rocaColores: ['#7c4d35', '#965d3f', '#5e3a29', '#b5744c'],
+    rio: { base: '#0369a1', onda: '#38bdf8', espuma: 'rgba(254, 243, 199, 0.85)', emisivo: 0x0c4a6e },
+    nubeColor: 0xffcbb0,
+    nubeOpacidad: 0.88,
+    arbolColores: [0x65a30d, 0x4d7c0f, 0x854d0e],
+    arbolNevado: false,
+    tipoVegetacion: 'andino',
+    conFaroles: false,
+    conFeria: false,
+    conAntorchas: false,
+    conGuirnaldas: false,
+    conLava: false,
+    tramosHielo: [],
+    tramosCharcos: [],
+    tramosBarro: [],
+    tramosTunel: [],
+    rampas: [{ zCentro: -60, largo: 14, alto: 0.95 }],
+    barrerasMoviles: [],
+    crucesTren: [],
+    peligrosEspeciales: [
+      { id: 'desprendimiento-1', tipo: 'desprendimiento', z: -42, offsetX: -1.6, periodo: 5.2, fase: 0.2 },
+      { id: 'desprendimiento-2', tipo: 'desprendimiento', z: -224, offsetX: 1.7, periodo: 4.8, fase: 2.1 },
+      { id: 'desprendimiento-3', tipo: 'desprendimiento', z: -268, offsetX: -1.2, periodo: 5.5, fase: 3.4 }
+    ],
+    traficoVivo: [
+      { id: 'auto-abismo-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -135, carril: 1.6, velocidad: 4.8, sentido: -1, zMin: -198, zMax: -104 },
+      { id: 'llama-abismo-1', tipo: 'llama', categoria: 'fauna', z: -242, modo: 'cruce', velocidad: 1.8, fase: 1.2, amplitud: 4.6 }
+    ],
+    puestosBase: [
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -76, radio: 4.6 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -222, radio: 4.6 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -294, radio: 4.6 }
+    ],
+    obstaculos: [
+      { tipo: 'roca', offsetX: 2.0, z: -28 },
+      { tipo: 'barril', offsetX: -1.8, z: -116 },
+      { tipo: 'barril', offsetX: 1.9, z: -148 },
+      { tipo: 'roca', offsetX: -1.7, z: -176 },
+      { tipo: 'tronco', offsetX: 1.5, z: -250, rotacionY: 0.12 },
+      { tipo: 'roca', offsetX: -2.0, z: -280 }
+    ]
+  },
+  {
+    id: 'nevado-huascaran',
+    nombre: 'Nevado Huascarán',
+    subtitulo: 'Crepúsculo Helado · Hielo y Quitanieves',
+    clima: 'helado',
+    tipoClimaParticulas: 'nieve',
+    intensidadClima: 0.95,
+    vientoBase: 1.6,
+    temaMusical: 'crepuculo-helado',
+    dificultad: 'Media',
+    descripcion: 'Placas de hielo de baja fricción, camiones quitanieves en circulación, bolas de nieve rodando y rampas heladas.',
+    semilla: 211,
+    puente: { zInicio: -116, zFin: -164, ancho: ANCHO_CARRETERA - 0.6, tipo: 'metalico' },
+    amplitudPre: 2.4,
+    frecuenciaPre: 1.5,
+    amplitudPost: 2.9,
+    frecuenciaPost: 2.0,
+    fasePost: 1.1,
+    velocidadViento: 1.45,
+    nieblaColor: 0xcfe2f5,
+    nieblaDensidad: 0.0032,
+    fondoColor: 0xa7c7e7,
+    cielo: {
+      cenit: '#3b3c7c',
+      medio: '#c76c7d',
+      horizonte: '#ffba6b',
+      sueloCielo: '#e2edf7'
+    },
+    estrellas: false,
+    luces: {
+      hemiCielo: 0xcfe7ff,
+      hemiTierra: 0x8da6c2,
+      hemiIntensidad: 1.15,
+      solColor: 0xffd09c,
+      solIntensidad: 2.15,
+      solPos: [-110, 62, -45]
+    },
+    asfalto: {
+      base: '#465164',
+      granoClaro: 'rgba(226,242,255,0.1)',
+      granoOscuro: 'rgba(15,23,42,0.16)',
+      huella: 'rgba(30,41,59,0.22)',
+      borde: '#e2f1ff',
+      lineaCentral: '#fbbf24',
+      escarcha: true
+    },
+    terreno: {
+      base: '#e2edf7',
+      manchaA: 'rgba(255, 255, 255, 0.62)',
+      manchaB: 'rgba(173, 206, 238, 0.35)',
+      detalle: 'rgba(255, 232, 204, 0.3)'
+    },
+    rocaColores: ['#64748b', '#7c8aa0', '#536275', '#94a3b8'],
+    rio: { base: '#0284c7', onda: '#7dd3fc', espuma: 'rgba(248, 250, 252, 0.92)', emisivo: 0x075985 },
+    nubeColor: 0xffe4c4,
+    nubeOpacidad: 0.9,
+    arbolColores: [0x15803d, 0x0f766e, 0x166534],
+    arbolNevado: true,
+    tipoVegetacion: 'andino',
+    conFaroles: false,
+    conFeria: false,
+    conAntorchas: false,
+    conGuirnaldas: false,
+    conLava: false,
+    tramosHielo: [
+      { zInicio: -36, zFin: -64 },
+      { zInicio: -176, zFin: -214 },
+      { zInicio: -256, zFin: -284 }
+    ],
+    tramosCharcos: [],
+    tramosBarro: [],
+    tramosTunel: [],
+    rampas: [
+      { zCentro: -90, largo: 14, alto: 1.1 },
+      { zCentro: -236, largo: 16, alto: 1.25 }
+    ],
+    barrerasMoviles: [],
+    crucesTren: [],
+    peligrosEspeciales: [
+      { id: 'bola-nieve-1', tipo: 'bola-nieve', z: -52, amplitud: 6.2, velocidad: 1.55, fase: 0.4 },
+      { id: 'bola-nieve-2', tipo: 'bola-nieve', z: -212, amplitud: 6.4, velocidad: 1.75, fase: 2.1 }
+    ],
+    traficoVivo: [
+      { id: 'quitanieves-1', tipo: 'quitanieves', categoria: 'vehiculo', z: -40, carril: -1.7, velocidad: 5.5, sentido: 1, zMin: -108, zMax: -20 },
+      { id: 'quitanieves-2', tipo: 'quitanieves', categoria: 'vehiculo', z: -260, carril: 1.7, velocidad: 5.2, sentido: -1, zMin: -282, zMax: -178 }
+    ],
+    puestosBase: [
+      { id: 1, nombre: 'PUESTO 1', lado: -1, z: -72, radio: 4.6 },
+      { id: 2, nombre: 'PUESTO 2', lado: 1, z: -196, radio: 4.6 },
+      { id: 3, nombre: 'PUESTO 3', lado: -1, z: -292, radio: 4.6 }
+    ],
+    obstaculos: [
+      { tipo: 'roca', offsetX: 2.2, z: -28 },
+      { tipo: 'barril', offsetX: -2.1, z: -48 },
+      { tipo: 'roca', offsetX: 2.0, z: -60 },
+      { tipo: 'barril', offsetX: -2.0, z: -105 },
+      { tipo: 'barril', offsetX: 1.6, z: -132 },
+      { tipo: 'roca', offsetX: -1.6, z: -150 },
+      { tipo: 'roca', offsetX: 2.2, z: -182 },
+      { tipo: 'barril', offsetX: -2.3, z: -210 },
+      { tipo: 'tronco', offsetX: 1.5, z: -254, rotacionY: 0.12 },
+      { tipo: 'roca', offsetX: -2.1, z: -272 },
+      { tipo: 'barril', offsetX: 2.0, z: -306 }
+    ]
+  },
+  {
+    id: 'canon-de-los-faroles',
+    nombre: 'Cañón de los Faroles',
+    subtitulo: 'Noche Clara · Faroles y Tráfico Contrario',
+    clima: 'nocturno',
+    tipoClimaParticulas: 'ninguno',
+    intensidadClima: 0,
+    vientoBase: 0,
+    temaMusical: 'tension-nocturna',
+    dificultad: 'Difícil',
+    descripcion: 'Iluminación cálida de faroles bajo estrellas, autos imprudentes en sentido contrario y barreras móviles.',
+    semilla: 317,
+    puente: { zInicio: -124, zFin: -162, ancho: ANCHO_CARRETERA + 1.2, tipo: 'piedra' },
+    amplitudPre: 3.9,
+    frecuenciaPre: 3.0,
+    amplitudPost: 4.1,
+    frecuenciaPost: 3.0,
+    fasePost: 0.6,
+    velocidadViento: 0.85,
+    nieblaColor: 0x1b2440,
+    nieblaDensidad: 0.0038,
+    fondoColor: 0x111930,
+    cielo: {
+      cenit: '#070b1a',
+      medio: '#131d3b',
+      horizonte: '#2c355c',
+      sueloCielo: '#1c2033'
+    },
+    estrellas: true,
+    luces: {
+      hemiCielo: 0x627cc2,
+      hemiTierra: 0x5c3c28,
+      hemiIntensidad: 0.9,
+      solColor: 0xbdd5ff,
+      solIntensidad: 1.15,
+      solPos: [65, 95, -50]
+    },
+    asfalto: {
+      base: '#2b3140',
+      granoClaro: 'rgba(255,235,190,0.06)',
+      granoOscuro: 'rgba(7,10,18,0.2)',
+      huella: 'rgba(15,20,32,0.25)',
+      borde: '#fde68a',
+      lineaCentral: '#f59e0b',
+      escarcha: false
+    },
+    terreno: {
+      base: '#5a4334',
+      manchaA: 'rgba(120, 82, 58, 0.45)',
+      manchaB: 'rgba(66, 46, 36, 0.45)',
+      detalle: 'rgba(176, 126, 86, 0.25)'
+    },
+    rocaColores: ['#7c4a32', '#945a3d', '#5c3828', '#a86b47'],
+    rio: { base: '#1d4ed8', onda: '#60a5fa', espuma: 'rgba(191, 219, 254, 0.72)', emisivo: 0x1e3a8a },
+    nubeColor: 0x4b5c8a,
+    nubeOpacidad: 0.62,
+    arbolColores: [0x15803d, 0x3f6212, 0x166534],
+    arbolNevado: false,
+    tipoVegetacion: 'andino',
+    conFaroles: true,
+    conFeria: false,
+    conAntorchas: false,
+    conGuirnaldas: false,
+    conLava: false,
+    tramosHielo: [],
+    tramosCharcos: [],
+    tramosBarro: [],
+    tramosTunel: [],
+    rampas: [],
+    barrerasMoviles: [
+      { id: 'barrera #1', z: -56, amplitud: 2.1, velocidad: 1.55, fase: 0 },
+      { id: 'barrera #2', z: -190, amplitud: 2.15, velocidad: 1.8, fase: 1.7 },
+      { id: 'barrera #3', z: -258, amplitud: 2.1, velocidad: 2.05, fase: 3.1 }
+    ],
+    crucesTren: [],
+    peligrosEspeciales: [],
+    traficoVivo: [
+      { id: 'auto-contrario-1', tipo: 'auto-contrario', categoria: 'vehiculo', z: -96, carril: -1.8, velocidad: 9.8, sentido: 1, zMin: -116, zMax: -20 },
+      { id: 'auto-contrario-2', tipo: 'auto-contrario', categoria: 'vehiculo', z: -268, carril: 1.8, velocidad: 10.2, sentido: 1, zMin: -286, zMax: -172 }
+    ],
+    puestosBase: [
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -78, radio: 4.6 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -214, radio: 4.6 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -292, radio: 4.6 }
+    ],
+    obstaculos: [
+      { tipo: 'barril', offsetX: -2.2, z: -30 },
+      { tipo: 'roca', offsetX: 2.0, z: -42 },
+      { tipo: 'tronco', offsetX: -1.5, z: -98, rotacionY: -0.15 },
+      { tipo: 'barril', offsetX: 2.1, z: -112 },
+      { tipo: 'roca', offsetX: -1.8, z: -138 },
+      { tipo: 'barril', offsetX: 1.9, z: -152 },
+      { tipo: 'roca', offsetX: 2.2, z: -174 },
+      { tipo: 'barril', offsetX: -2.1, z: -234 },
+      { tipo: 'roca', offsetX: 1.9, z: -274 },
+      { tipo: 'tronco', offsetX: -1.5, z: -306, rotacionY: 0.1 }
+    ]
+  },
+  {
+    id: 'ceja-de-selva',
+    nombre: 'Ceja de Selva',
+    subtitulo: 'Lluvia Tropical · Aquaplaning y Lodo',
+    clima: 'lluvia',
+    tipoClimaParticulas: 'lluvia',
+    intensidadClima: 1.0,
+    vientoBase: 1.1,
+    temaMusical: 'selva-percusion',
+    dificultad: 'Media',
+    descripcion: 'Lluvia 3D constante, charcos con aquaplaning, lodo en bordes, vegetación tropical densa y fauna cruzando la vía.',
+    semilla: 409,
+    puente: { zInicio: -122, zFin: -162, ancho: ANCHO_CARRETERA + 1.8, tipo: 'colgante' },
+    amplitudPre: 3.2,
+    frecuenciaPre: 2.2,
+    amplitudPost: 3.4,
+    frecuenciaPost: 2.4,
+    fasePost: 0.5,
+    velocidadViento: 1.35,
+    nieblaColor: 0x3b635a,
+    nieblaDensidad: 0.0044,
+    fondoColor: 0x2f534c,
+    cielo: {
+      cenit: '#1d3b38',
+      medio: '#325d57',
+      horizonte: '#5b8275',
+      sueloCielo: '#2c4c40'
+    },
+    estrellas: false,
+    luces: {
+      hemiCielo: 0x86c5b8,
+      hemiTierra: 0x3f4e2a,
+      hemiIntensidad: 1.05,
+      solColor: 0xd9f2e6,
+      solIntensidad: 1.45,
+      solPos: [-50, 95, 30]
+    },
+    asfalto: {
+      base: '#2b3338',
+      granoClaro: 'rgba(186,230,253,0.1)',
+      granoOscuro: 'rgba(10,18,22,0.22)',
+      huella: 'rgba(15,28,34,0.32)',
+      borde: '#a7f3d0',
+      lineaCentral: '#fde047',
+      escarcha: false
+    },
+    terreno: {
+      base: '#2d5a27',
+      manchaA: 'rgba(34, 139, 34, 0.52)',
+      manchaB: 'rgba(85, 62, 36, 0.48)',
+      detalle: 'rgba(110, 231, 183, 0.2)'
+    },
+    rocaColores: ['#4b5842', '#5b664f', '#3d4838', '#687059'],
+    rio: { base: '#0f766e', onda: '#2dd4bf', espuma: 'rgba(204, 251, 241, 0.85)', emisivo: 0x115e59 },
+    nubeColor: 0x64748b,
+    nubeOpacidad: 0.92,
+    arbolColores: [0x15803d, 0x166534, 0x047857, 0x4d7c0f],
+    arbolNevado: false,
+    tipoVegetacion: 'tropical',
+    conFaroles: false,
+    conFeria: false,
+    conAntorchas: false,
+    conGuirnaldas: false,
+    conLava: false,
+    tramosHielo: [],
+    tramosCharcos: [
+      { zInicio: -34, zFin: -58 },
+      { zInicio: -178, zFin: -206 },
+      { zInicio: -252, zFin: -278 }
+    ],
+    tramosBarro: [
+      { zInicio: -20, zFin: -115 },
+      { zInicio: -168, zFin: -310 }
+    ],
+    tramosTunel: [],
+    rampas: [],
+    barrerasMoviles: [],
+    crucesTren: [],
+    peligrosEspeciales: [],
+    traficoVivo: [
+      { id: 'fauna-selva-1', tipo: 'llama', categoria: 'fauna', z: -50, modo: 'cruce', velocidad: 2.1, fase: 0.2, amplitud: 4.9 },
+      { id: 'perro-selva-1', tipo: 'perro', categoria: 'fauna', z: -98, modo: 'cruce', velocidad: 2.8, fase: 1.9, amplitud: 4.7 },
+      { id: 'fauna-selva-2', tipo: 'llama', categoria: 'fauna', z: -224, modo: 'cruce', velocidad: 2.0, fase: 1.1, amplitud: 4.8 },
+      { id: 'auto-selva-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -240, carril: 1.8, velocidad: 4.9, sentido: -1, zMin: -282, zMax: -176 }
+    ],
+    puestosBase: [
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -74, radio: 4.6 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -202, radio: 4.6 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -292, radio: 4.6 }
+    ],
+    obstaculos: [
+      { tipo: 'tronco', offsetX: -1.7, z: -38, rotacionY: 0.16 },
+      { tipo: 'roca', offsetX: 2.2, z: -64 },
+      { tipo: 'barril', offsetX: -2.0, z: -108 },
+      { tipo: 'tronco', offsetX: 1.6, z: -140, rotacionY: -0.14 },
+      { tipo: 'roca', offsetX: -2.1, z: -186 },
+      { tipo: 'tronco', offsetX: 1.7, z: -236, rotacionY: 0.12 },
+      { tipo: 'barril', offsetX: -2.0, z: -268 },
+      { tipo: 'roca', offsetX: 1.9, z: -304 }
+    ]
+  },
+  {
+    id: 'dunas-costeras',
+    nombre: 'Dunas Costeras',
+    subtitulo: 'Mediodía Dorado · Arena, Palmeras y Rampas',
+    clima: 'dorado',
+    tipoClimaParticulas: 'polvo',
+    intensidadClima: 0.85,
+    vientoBase: 2.6,
+    temaMusical: 'costa-sol',
+    dificultad: 'Normal',
+    descripcion: 'Curvas peraltadas sobre arena dorada, palmeras costeras, viento con polvo dorado y rampas naturales de salto.',
+    semilla: 523,
+    puente: { zInicio: -120, zFin: -158, ancho: ANCHO_CARRETERA + 2.2, tipo: 'piedra' },
+    amplitudPre: 3.6,
+    frecuenciaPre: 2.0,
+    amplitudPost: 3.8,
+    frecuenciaPost: 2.2,
+    fasePost: 0.9,
+    velocidadViento: 1.85,
+    nieblaColor: 0xf9db9c,
+    nieblaDensidad: 0.0026,
+    fondoColor: 0xf4c46e,
+    cielo: {
+      cenit: '#0284c7',
+      medio: '#38bdf8',
+      horizonte: '#fde68a',
+      sueloCielo: '#eab308'
+    },
+    estrellas: false,
+    luces: {
+      hemiCielo: 0xfff3c4,
+      hemiTierra: 0xd97706,
+      hemiIntensidad: 1.25,
+      solColor: 0xfffbeb,
+      solIntensidad: 2.45,
+      solPos: [30, 128, 40]
+    },
+    asfalto: {
+      base: '#7a6345',
+      granoClaro: 'rgba(254,240,138,0.16)',
+      granoOscuro: 'rgba(120,53,15,0.16)',
+      huella: 'rgba(92,64,34,0.22)',
+      borde: '#fef3c7',
+      lineaCentral: '#f59e0b',
+      escarcha: false
+    },
+    terreno: {
+      base: '#e3b96c',
+      manchaA: 'rgba(248, 214, 134, 0.58)',
+      manchaB: 'rgba(196, 144, 72, 0.42)',
+      detalle: 'rgba(255, 248, 214, 0.35)'
+    },
+    rocaColores: ['#c28f52', '#d4a366', '#a8763e', '#e0b77c'],
+    rio: { base: '#0284c7', onda: '#22d3ee', espuma: 'rgba(255, 255, 255, 0.92)', emisivo: 0x0369a1 },
+    nubeColor: 0xfffbeb,
+    nubeOpacidad: 0.85,
+    arbolColores: [0x22c55e, 0x16a34a, 0x65a30d],
+    arbolNevado: false,
+    tipoVegetacion: 'palmera',
+    conFaroles: false,
+    conFeria: false,
+    conAntorchas: false,
+    conGuirnaldas: false,
+    conLava: false,
+    tramosHielo: [],
+    tramosCharcos: [],
+    tramosBarro: [],
+    tramosTunel: [],
+    rampas: [
+      { zCentro: -54, largo: 16, alto: 1.2 },
+      { zCentro: -186, largo: 16, alto: 1.3 },
+      { zCentro: -260, largo: 15, alto: 1.15 }
+    ],
+    barrerasMoviles: [],
+    crucesTren: [],
+    peligrosEspeciales: [],
+    traficoVivo: [
+      { id: 'auto-dunas-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -88, carril: 1.8, velocidad: 6.2, sentido: -1, zMin: -112, zMax: -24 },
+      { id: 'perro-dunas-1', tipo: 'perro', categoria: 'fauna', z: -222, modo: 'cruce', velocidad: 2.5, fase: 0.7, amplitud: 4.6 }
+    ],
+    puestosBase: [
+      { id: 1, nombre: 'PUESTO 1', lado: -1, z: -76, radio: 4.6 },
+      { id: 2, nombre: 'PUESTO 2', lado: 1, z: -208, radio: 4.6 },
+      { id: 3, nombre: 'PUESTO 3', lado: -1, z: -292, radio: 4.6 }
+    ],
+    obstaculos: [
+      { tipo: 'barril', offsetX: 2.1, z: -32 },
+      { tipo: 'roca', offsetX: -2.0, z: -96 },
+      { tipo: 'barril', offsetX: 1.8, z: -138 },
+      { tipo: 'roca', offsetX: -2.1, z: -170 },
+      { tipo: 'barril', offsetX: 2.2, z: -234 },
+      { tipo: 'roca', offsetX: -1.9, z: -278 }
+    ]
+  },
+  {
+    id: 'mina-subterranea',
+    nombre: 'Mina Subterránea',
+    subtitulo: 'Caverna con Antorchas · Cristales y Vagonetas',
+    clima: 'caverna',
+    tipoClimaParticulas: 'polvo',
+    intensidadClima: 0.45,
+    vientoBase: 0,
+    temaMusical: 'eco-caverna',
+    dificultad: 'Difícil',
+    descripcion: 'Tramos techados con vigas de madera, antorchas cálidas, cristales brillantes y vagonetas cruzando sobre rieles.',
+    semilla: 619,
+    puente: { zInicio: -124, zFin: -160, ancho: ANCHO_CARRETERA + 0.8, tipo: 'metalico' },
+    amplitudPre: 2.5,
+    frecuenciaPre: 2.0,
+    amplitudPost: 2.7,
+    frecuenciaPost: 2.0,
+    fasePost: 0.4,
+    velocidadViento: 0.4,
+    nieblaColor: 0x1c1724,
+    nieblaDensidad: 0.0052,
+    fondoColor: 0x120f18,
+    cielo: {
+      cenit: '#0c0912',
+      medio: '#1b1426',
+      horizonte: '#2d2038',
+      sueloCielo: '#18121f'
+    },
+    estrellas: false,
+    luces: {
+      hemiCielo: 0x7e6aa8,
+      hemiTierra: 0x5c3a21,
+      hemiIntensidad: 0.88,
+      solColor: 0xffb366,
+      solIntensidad: 1.15,
+      solPos: [0, 75, -120]
+    },
+    asfalto: {
+      base: '#342e38',
+      granoClaro: 'rgba(167,139,250,0.08)',
+      granoOscuro: 'rgba(10,8,16,0.28)',
+      huella: 'rgba(20,16,24,0.32)',
+      borde: '#fbbf24',
+      lineaCentral: '#f59e0b',
+      escarcha: false
+    },
+    terreno: {
+      base: '#3b3036',
+      manchaA: 'rgba(72, 54, 66, 0.5)',
+      manchaB: 'rgba(42, 32, 38, 0.55)',
+      detalle: 'rgba(192, 132, 252, 0.25)'
+    },
+    rocaColores: ['#453b4a', '#594b5e', '#332b38', '#685970'],
+    rio: { base: '#4c1d95', onda: '#a855f7', espuma: 'rgba(233, 213, 255, 0.78)', emisivo: 0x581c87 },
+    nubeColor: 0x2d2638,
+    nubeOpacidad: 0.42,
+    arbolColores: [0x6d28d9, 0x7c3aed, 0x4c1d95],
+    arbolNevado: false,
+    tipoVegetacion: 'ninguno',
+    conFaroles: false,
+    conFeria: false,
+    conAntorchas: true,
+    conGuirnaldas: false,
+    conLava: false,
+    tramosHielo: [],
+    tramosCharcos: [],
+    tramosBarro: [],
+    tramosTunel: [
+      { zInicio: -22, zFin: -112 },
+      { zInicio: -172, zFin: -286 }
+    ],
+    rampas: [],
+    barrerasMoviles: [],
+    crucesTren: [],
+    peligrosEspeciales: [
+      { id: 'vagoneta-1', tipo: 'vagoneta', z: -48, amplitud: 5.4, velocidad: 1.85, fase: 0.3 },
+      { id: 'vagoneta-2', tipo: 'vagoneta', z: -194, amplitud: 5.4, velocidad: 2.05, fase: 1.7 },
+      { id: 'vagoneta-3', tipo: 'vagoneta', z: -252, amplitud: 5.4, velocidad: 2.25, fase: 3.0 }
+    ],
+    traficoVivo: [
+      { id: 'peaton-minero-1', tipo: 'peaton', categoria: 'peaton', z: -96, modo: 'cruce', velocidad: 1.45, fase: 0.6, amplitud: 3.6 }
+    ],
+    puestosBase: [
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -76, radio: 4.6 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -218, radio: 4.6 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -294, radio: 4.6 }
+    ],
+    obstaculos: [
+      { tipo: 'barril', offsetX: -2.0, z: -32 },
+      { tipo: 'roca', offsetX: 2.1, z: -64 },
+      { tipo: 'barril', offsetX: -1.9, z: -138 },
+      { tipo: 'roca', offsetX: 1.9, z: -152 },
+      { tipo: 'barril', offsetX: 2.1, z: -180 },
+      { tipo: 'roca', offsetX: -2.0, z: -234 },
+      { tipo: 'barril', offsetX: 2.0, z: -272 }
+    ]
+  },
+  {
+    id: 'pueblo-en-fiesta',
+    nombre: 'Pueblo en Fiesta',
+    subtitulo: 'Tarde Festiva · Arcos de Aguayo y Comparsas',
+    clima: 'festivo',
+    tipoClimaParticulas: 'ninguno',
+    intensidadClima: 0,
+    vientoBase: 0.5,
+    temaMusical: 'carnaval-andino',
+    dificultad: 'Media',
+    descripcion: 'Calles empedradas con arcos de aguayo, guirnaldas de colores y peatones bailando que saltan a la acera con la bocina H.',
+    semilla: 733,
+    puente: { zInicio: -122, zFin: -158, ancho: ANCHO_CARRETERA + 2.0, tipo: 'piedra' },
+    amplitudPre: 2.4,
+    frecuenciaPre: 2.0,
+    amplitudPost: 2.8,
+    frecuenciaPost: 2.0,
+    fasePost: 0.25,
+    velocidadViento: 1.1,
+    nieblaColor: 0xfad3a5,
+    nieblaDensidad: 0.0024,
+    fondoColor: 0xf4a86e,
+    cielo: {
+      cenit: '#2563eb',
+      medio: '#f97316',
+      horizonte: '#fde047',
+      sueloCielo: '#fed7aa'
+    },
+    estrellas: false,
+    luces: {
+      hemiCielo: 0xffe4b5,
+      hemiTierra: 0xa16207,
+      hemiIntensidad: 1.2,
+      solColor: 0xffd27d,
+      solIntensidad: 2.25,
+      solPos: [-90, 74, 40]
+    },
+    asfalto: {
+      base: '#5c534c',
+      granoClaro: 'rgba(254,243,199,0.14)',
+      granoOscuro: 'rgba(41,37,36,0.24)',
+      huella: 'rgba(68,64,60,0.22)',
+      borde: '#fef08a',
+      lineaCentral: '#f43f5e',
+      escarcha: false
+    },
+    terreno: {
+      base: '#8a9a5b',
+      manchaA: 'rgba(180, 145, 92, 0.42)',
+      manchaB: 'rgba(104, 134, 72, 0.4)',
+      detalle: 'rgba(255, 226, 152, 0.3)'
+    },
+    rocaColores: ['#a87654', '#c28b65', '#875c42', '#d4a373'],
+    rio: { base: '#0ea5e9', onda: '#38bdf8', espuma: 'rgba(255, 247, 237, 0.9)', emisivo: 0x0284c7 },
+    nubeColor: 0xfff3d6,
+    nubeOpacidad: 0.92,
+    arbolColores: [0x22c55e, 0x84cc16, 0x16a34a],
+    arbolNevado: false,
+    tipoVegetacion: 'andino',
+    conFaroles: true,
+    conFeria: true,
+    conAntorchas: false,
+    conGuirnaldas: true,
+    conLava: false,
+    tramosHielo: [],
+    tramosCharcos: [],
+    tramosBarro: [],
+    tramosTunel: [],
+    rampas: [],
+    barrerasMoviles: [],
+    crucesTren: [],
+    peligrosEspeciales: [],
+    traficoVivo: [
+      { id: 'bailarin-1', tipo: 'peaton', categoria: 'peaton', z: -42, modo: 'baile', velocidad: 2.4, fase: 0.2, amplitud: 2.8 },
+      { id: 'bailarin-2', tipo: 'peaton', categoria: 'peaton', z: -60, modo: 'baile', velocidad: 2.6, fase: 1.3, amplitud: 2.9 },
+      { id: 'bailarin-3', tipo: 'peaton', categoria: 'peaton', z: -100, modo: 'baile', velocidad: 2.2, fase: 2.4, amplitud: 3.1 },
+      { id: 'bailarin-4', tipo: 'peaton', categoria: 'peaton', z: -186, modo: 'baile', velocidad: 2.5, fase: 0.8, amplitud: 3.0 },
+      { id: 'bailarin-5', tipo: 'peaton', categoria: 'peaton', z: -242, modo: 'baile', velocidad: 2.7, fase: 1.9, amplitud: 2.8 },
+      { id: 'perro-fiesta-1', tipo: 'perro', categoria: 'fauna', z: -266, modo: 'cruce', velocidad: 2.5, fase: 0.5, amplitud: 4.5 },
+      { id: 'auto-fiesta-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -220, carril: 1.7, velocidad: 4.5, sentido: -1, zMin: -280, zMax: -172 }
+    ],
+    puestosBase: [
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -78, radio: 4.6 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -206, radio: 4.6 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -292, radio: 4.6 }
+    ],
+    obstaculos: [
+      { tipo: 'barril', offsetX: -2.2, z: -28 },
+      { tipo: 'barril', offsetX: 2.2, z: -90 },
+      { tipo: 'roca', offsetX: -1.9, z: -140 },
+      { tipo: 'barril', offsetX: 2.1, z: -174 },
+      { tipo: 'barril', offsetX: -2.0, z: -254 },
+      { tipo: 'roca', offsetX: 1.9, z: -306 }
+    ]
+  },
+  {
+    id: 'ruta-del-tren',
+    nombre: 'Ruta del Tren',
+    subtitulo: 'Valle Industrial · Dos Cruces Ferroviarios',
+    clima: 'industrial',
+    tipoClimaParticulas: 'polvo',
+    intensidadClima: 0.4,
+    vientoBase: 0.8,
+    temaMusical: 'ritmo-ferroviario',
+    dificultad: 'Difícil',
+    descripcion: 'Dos cruces ferroviarios con barreras animadas, semáforos y un tren 3D que atraviesa periódicamente la vía.',
+    semilla: 827,
+    puente: { zInicio: -136, zFin: -172, ancho: ANCHO_CARRETERA + 1.4, tipo: 'metalico' },
+    amplitudPre: 2.2,
+    frecuenciaPre: 1.8,
+    amplitudPost: 2.5,
+    frecuenciaPost: 2.0,
+    fasePost: 0.5,
+    velocidadViento: 1.25,
+    nieblaColor: 0xb8c4cf,
+    nieblaDensidad: 0.003,
+    fondoColor: 0x94a3b8,
+    cielo: {
+      cenit: '#334155',
+      medio: '#64748b',
+      horizonte: '#cbd5e1',
+      sueloCielo: '#94a3b8'
+    },
+    estrellas: false,
+    luces: {
+      hemiCielo: 0xdbeafe,
+      hemiTierra: 0x78716c,
+      hemiIntensidad: 1.12,
+      solColor: 0xfff1d6,
+      solIntensidad: 2.0,
+      solPos: [-70, 96, 35]
+    },
+    asfalto: {
+      base: '#333a45',
+      granoClaro: 'rgba(226,232,240,0.08)',
+      granoOscuro: 'rgba(15,23,42,0.2)',
+      huella: 'rgba(20,24,32,0.26)',
+      borde: '#f8fafc',
+      lineaCentral: '#facc15',
+      escarcha: false
+    },
+    terreno: {
+      base: '#7c7465',
+      manchaA: 'rgba(148, 134, 114, 0.45)',
+      manchaB: 'rgba(92, 86, 78, 0.42)',
+      detalle: 'rgba(203, 213, 225, 0.22)'
+    },
+    rocaColores: ['#64748b', '#78716c', '#475569', '#94a3b8'],
+    rio: { base: '#0369a1', onda: '#38bdf8', espuma: 'rgba(226, 232, 240, 0.85)', emisivo: 0x0c4a6e },
+    nubeColor: 0xe2e8f0,
+    nubeOpacidad: 0.86,
+    arbolColores: [0x4d7c0f, 0x3f6212, 0x65a30d],
+    arbolNevado: false,
+    tipoVegetacion: 'andino',
+    conFaroles: true,
+    conFeria: false,
+    conAntorchas: false,
+    conGuirnaldas: false,
+    conLava: false,
+    tramosHielo: [],
+    tramosCharcos: [],
+    tramosBarro: [],
+    tramosTunel: [],
+    rampas: [],
+    barrerasMoviles: [],
+    crucesTren: [
+      { id: 'tren-cruce-1', z: -94, periodo: 12.0, fase: 1.5, velocidad: 26, sentido: 1 },
+      { id: 'tren-cruce-2', z: -234, periodo: 11.0, fase: 6.0, velocidad: 28, sentido: -1 }
+    ],
+    peligrosEspeciales: [],
+    traficoVivo: [
+      { id: 'auto-tren-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -50, carril: 1.8, velocidad: 5.6, sentido: -1, zMin: -82, zMax: -22 },
+      { id: 'auto-tren-2', tipo: 'auto-lento', categoria: 'vehiculo', z: -196, carril: -1.8, velocidad: 5.8, sentido: 1, zMin: -222, zMax: -180 }
+    ],
+    puestosBase: [
+      { id: 1, nombre: 'PUESTO 1', lado: -1, z: -64, radio: 4.6 },
+      { id: 2, nombre: 'PUESTO 2', lado: 1, z: -198, radio: 4.6 },
+      { id: 3, nombre: 'PUESTO 3', lado: -1, z: -292, radio: 4.6 }
+    ],
+    obstaculos: [
+      { tipo: 'barril', offsetX: 2.1, z: -32 },
+      { tipo: 'roca', offsetX: -2.0, z: -118 },
+      { tipo: 'barril', offsetX: 1.7, z: -154 },
+      { tipo: 'tronco', offsetX: -1.6, z: -260, rotacionY: 0.14 },
+      { tipo: 'barril', offsetX: 2.0, z: -278 }
+    ]
+  },
+  {
+    id: 'cumbre-volcanica',
+    nombre: 'Cumbre Volcánica',
+    subtitulo: 'Clímax Final · Lava, Ceniza y Rocas Incandescentes',
+    clima: 'volcanico',
+    tipoClimaParticulas: 'ceniza',
+    intensidadClima: 1.0,
+    vientoBase: 2.4,
+    temaMusical: 'climax-volcan',
+    dificultad: 'Extrema',
+    descripcion: 'Nubes de ceniza, grietas con brillo de lava, rocas incandescentes y el reto técnico definitivo de la cordillera.',
+    semilla: 997,
+    puente: { zInicio: -118, zFin: -164, ancho: ANCHO_CARRETERA - 0.5, tipo: 'metalico' },
+    amplitudPre: 4.0,
+    frecuenciaPre: 3.0,
+    amplitudPost: 4.2,
+    frecuenciaPost: 3.2,
+    fasePost: 0.85,
+    velocidadViento: 2.1,
+    nieblaColor: 0x3b1812,
+    nieblaDensidad: 0.0042,
+    fondoColor: 0x260d0a,
+    cielo: {
+      cenit: '#1c0a0a',
+      medio: '#5c1810',
+      horizonte: '#dc2626',
+      sueloCielo: '#7c2d12'
+    },
+    estrellas: false,
+    luces: {
+      hemiCielo: 0xfca5a5,
+      hemiTierra: 0x991b1b,
+      hemiIntensidad: 1.05,
+      solColor: 0xff6b35,
+      solIntensidad: 1.85,
+      solPos: [-65, 82, -70]
+    },
+    asfalto: {
+      base: '#262124',
+      granoClaro: 'rgba(251,146,60,0.12)',
+      granoOscuro: 'rgba(12,8,8,0.32)',
+      huella: 'rgba(20,14,14,0.34)',
+      borde: '#fb923c',
+      lineaCentral: '#ef4444',
+      escarcha: false
+    },
+    terreno: {
+      base: '#2b2020',
+      manchaA: 'rgba(185, 28, 28, 0.35)',
+      manchaB: 'rgba(24, 18, 18, 0.62)',
+      detalle: 'rgba(251, 146, 60, 0.28)'
+    },
+    rocaColores: ['#292020', '#3f2824', '#1c1515', '#522920'],
+    rio: { base: '#dc2626', onda: '#f97316', espuma: 'rgba(254, 240, 138, 0.95)', emisivo: 0xea580c },
+    nubeColor: 0x4b3b3b,
+    nubeOpacidad: 0.88,
+    arbolColores: [0x44403c, 0x57534e, 0x292524],
+    arbolNevado: false,
+    tipoVegetacion: 'ninguno',
+    conFaroles: false,
+    conFeria: false,
+    conAntorchas: true,
+    conGuirnaldas: false,
+    conLava: true,
+    tramosHielo: [],
+    tramosCharcos: [],
+    tramosBarro: [],
+    tramosTunel: [],
+    rampas: [
+      { zCentro: -88, largo: 14, alto: 1.15 },
+      { zCentro: -242, largo: 15, alto: 1.25 }
+    ],
+    barrerasMoviles: [
+      { id: 'barrera-volcan-1', z: -188, amplitud: 2.2, velocidad: 2.1, fase: 0.8 }
+    ],
+    crucesTren: [],
+    peligrosEspeciales: [
+      { id: 'roca-volcanica-1', tipo: 'roca-volcanica', z: -48, offsetX: -1.5, periodo: 4.4, fase: 0.4 },
+      { id: 'roca-volcanica-2', tipo: 'roca-volcanica', z: -214, offsetX: 1.6, periodo: 4.1, fase: 1.9 },
+      { id: 'roca-volcanica-3', tipo: 'roca-volcanica', z: -272, offsetX: -1.4, periodo: 4.6, fase: 3.1 }
+    ],
+    traficoVivo: [
+      { id: 'auto-volcan-1', tipo: 'auto-contrario', categoria: 'vehiculo', z: -100, carril: -1.8, velocidad: 10.5, sentido: 1, zMin: -112, zMax: -24 }
+    ],
+    puestosBase: [
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -72, radio: 4.6 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -206, radio: 4.6 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -294, radio: 4.6 }
+    ],
+    obstaculos: [
+      { tipo: 'roca', offsetX: 2.0, z: -30 },
+      { tipo: 'barril', offsetX: -2.0, z: -60 },
+      { tipo: 'roca', offsetX: -1.6, z: -134 },
+      { tipo: 'barril', offsetX: 1.6, z: -152 },
+      { tipo: 'roca', offsetX: 2.1, z: -176 },
+      { tipo: 'barril', offsetX: -2.1, z: -228 },
+      { tipo: 'roca', offsetX: 1.9, z: -260 },
+      { tipo: 'barril', offsetX: -1.8, z: -308 }
+    ]
+  }
+];
+
+export const MAPAS_DISPONIBLES = DEFINICIONES_MAPAS.map(mapa => ({
+  id: mapa.id,
+  nombre: mapa.nombre,
+  subtitulo: mapa.subtitulo,
+  clima: mapa.clima,
+  tipoClimaParticulas: mapa.tipoClimaParticulas || 'ninguno',
+  vientoBase: mapa.vientoBase || 0,
+  temaMusical: mapa.temaMusical || 'quena-alegre',
+  dificultad: mapa.dificultad,
+  descripcion: mapa.descripcion,
+  puente: { ...mapa.puente },
+  puestos: construirPuestosDeMapa(mapa)
+}));
+
+export const BIOMAS_TEMATICOS = MAPAS_DISPONIBLES;
+
+export const PUESTOS = MAPAS_DISPONIBLES[0].puestos.map(puesto => ({ ...puesto }));
+
+export function generarSegmentoInfinito(semilla = 1337, indiceSegmento = 0) {
+  const semillaNum = Math.abs(Math.floor(Number(semilla) || 1337)) >>> 0;
+  const indice = Math.max(0, Math.floor(Number(indiceSegmento) || 0));
+  const hash = (semillaNum ^ Math.imul(indice + 1, 2654435761)) >>> 0;
+  const azar = crearAzar(hash || 1);
+  const indiceBioma = (Math.floor(semillaNum % DEFINICIONES_MAPAS.length) + indice + Math.floor(azar() * 2)) % DEFINICIONES_MAPAS.length;
+  const bioma = DEFINICIONES_MAPAS[indiceBioma];
+  const tiposTramo = ['recta', 'curva', 'puente', 'rampa', 'tunel', 'cruce-tren'];
+  const tipoTramo = indice === 0 ? 'recta' : tiposTramo[Math.floor(azar() * tiposTramo.length)];
+
+  const zInicio = -indice * LARGO_SEGMENTO_INFINITO;
+  const zFin = -(indice + 1) * LARGO_SEGMENTO_INFINITO;
+  const zCentro = (zInicio + zFin) * 0.5;
+  const tienePuente = tipoTramo === 'puente';
+  const tieneRampa = tipoTramo === 'rampa' || (bioma.rampas && bioma.rampas.length > 0 && azar() > 0.55);
+  const tieneTunel = tipoTramo === 'tunel' || bioma.id === 'mina-subterranea';
+  const tieneCruceTren = tipoTramo === 'cruce-tren' || bioma.id === 'ruta-del-tren';
+  const tieneHielo = bioma.id === 'nevado-huascaran';
+  const tieneCharcos = bioma.id === 'ceja-de-selva';
+  const amplitudCurva = tienePuente ? 0 : tipoTramo === 'curva' ? Number((2.2 + azar() * 2.1).toFixed(2)) : Number((0.9 + azar() * 1.4).toFixed(2));
+  const frecuenciaCurva = tipoTramo === 'curva' ? 2 : 1;
+  const faseCurva = Number((azar() * Math.PI * 2).toFixed(2));
+
+  const puenteSegmento = tienePuente
+    ? {
+        zInicio: zInicio - 22,
+        zFin: zFin + 22,
+        ancho: bioma.puente.ancho,
+        tipo: bioma.puente.tipo
+      }
+    : null;
+
+  const ladoPuesto = azar() > 0.5 ? 1 : -1;
+  const zPuesto = zFin + 18;
+  const cxPuesto = tienePuente ? 0 : Math.pow(Math.sin(((zInicio - zPuesto) / LARGO_SEGMENTO_INFINITO) * Math.PI), 2) * amplitudCurva * Math.sin(((zInicio - zPuesto) / LARGO_SEGMENTO_INFINITO) * Math.PI * frecuenciaCurva + faseCurva);
+  const puesto = {
+    id: indice + 1,
+    nombre: `PUESTO ${indice + 1}`,
+    lado: ladoPuesto,
+    x: Number(limitar(cxPuesto + ladoPuesto * (ANCHO_CARRETERA * 0.5 + 3.4), -11.4, 11.4).toFixed(2)),
+    z: zPuesto,
+    radio: 4.6
+  };
+
+  const obstaculosSeg = [];
+  const tiposObs = ['roca', 'barril', 'tronco'];
+  const cantidadObs = 2 + Math.floor(azar() * 3);
+  for (let i = 0; i < cantidadObs; i++) {
+    const tipo = tiposObs[Math.floor(azar() * tiposObs.length)];
+    const zObs = Number((zInicio - 18 - i * 16 - azar() * 6).toFixed(2));
+    if (Math.abs(zObs - zPuesto) < 9 || (tieneCruceTren && Math.abs(zObs - zCentro) < 12)) {
+      continue;
+    }
+    const offsetX = Number(((azar() > 0.5 ? 1 : -1) * (1.6 + azar() * 0.9)).toFixed(2));
+    obstaculosSeg.push({
+      id: `inf-seg-${indice}-obs-${i + 1}`,
+      tipo,
+      offsetX,
+      z: zObs,
+      rotacionY: tipo === 'tronco' ? Number(((azar() - 0.5) * 0.3).toFixed(2)) : 0
+    });
+  }
+
+  const traficoSeg = [];
+  const especiesTrafico = [
+    { tipo: 'llama', categoria: 'fauna', modo: 'cruce', velocidad: 1.9 },
+    { tipo: 'perro', categoria: 'fauna', modo: 'cruce', velocidad: 2.5 },
+    { tipo: 'peaton', categoria: 'peaton', modo: bioma.id === 'pueblo-en-fiesta' ? 'baile' : 'cruce', velocidad: 2.1 },
+    { tipo: 'auto-lento', categoria: 'vehiculo', modo: 'carril', velocidad: 5.4 }
+  ];
+  const elegido = especiesTrafico[Math.floor(azar() * especiesTrafico.length)];
+  const zTrafico = Number((zCentro + 10).toFixed(2));
+  if (!tienePuente && !(tieneCruceTren && Math.abs(zTrafico - zCentro) < 10)) {
+    traficoSeg.push({
+      id: `inf-seg-${indice}-${elegido.tipo}`,
+      tipo: elegido.tipo,
+      categoria: elegido.categoria,
+      z: zTrafico,
+      modo: elegido.modo,
+      velocidad: elegido.velocidad,
+      fase: Number((azar() * Math.PI * 2).toFixed(2)),
+      amplitud: 4.5,
+      carril: azar() > 0.5 ? 1.8 : -1.8,
+      sentido: -1,
+      zMin: zFin + 10,
+      zMax: zInicio - 10
+    });
+  }
+
+  return {
+    indice,
+    semilla: semillaNum,
+    biomaId: bioma.id,
+    biomaNombre: bioma.nombre,
+    clima: bioma.clima,
+    tipoClimaParticulas: bioma.tipoClimaParticulas || 'ninguno',
+    vientoBase: bioma.vientoBase || 0,
+    tipoTramo,
+    zInicio,
+    zFin,
+    zCentro,
+    amplitudCurva,
+    frecuenciaCurva,
+    faseCurva,
+    tienePuente,
+    puente: puenteSegmento,
+    tieneRampa,
+    rampa: tieneRampa ? { zCentro: zCentro + 12, largo: 14, alto: 1.1 } : null,
+    tieneTunel,
+    tunel: tieneTunel ? { zInicio: zInicio - 12, zFin: zFin + 12 } : null,
+    tieneCruceTren,
+    cruceTren: tieneCruceTren
+      ? { id: `inf-tren-${indice}`, z: zCentro, periodo: 11.5, fase: Number((azar() * 6).toFixed(2)), velocidad: 26, sentido: azar() > 0.5 ? 1 : -1 }
+      : null,
+    tieneHielo,
+    tieneCharcos,
+    puesto,
+    obstaculos: obstaculosSeg,
+    traficoVivo: traficoSeg
+  };
+}
+
+export function crearGeneradorTurnoInfinito(semilla = 1337, opciones = {}) {
+  const semillaNum = Math.abs(Math.floor(Number(semilla) || 1337)) >>> 0;
+  const tiempoInicial = typeof opciones.tiempoInicial === 'number' && Number.isFinite(opciones.tiempoInicial) && opciones.tiempoInicial > 0 ? opciones.tiempoInicial : 45;
+  const segmentos = [];
+  let entregas = 0;
+  let tiempoRestante = tiempoInicial;
+  let multiplicador = 1.0;
+
+  function generarSiguiente() {
+    const seg = generarSegmentoInfinito(semillaNum, segmentos.length);
+    segmentos.push(seg);
+    return seg;
+  }
+
+  function asegurarSegmentosHasta(zJugador, anticipacion = 3) {
+    const nuevos = [];
+    const indiceActual = Math.max(0, Math.floor(-Math.min(0, Number(zJugador) || 0) / LARGO_SEGMENTO_INFINITO));
+    const objetivoCantidad = indiceActual + Math.max(1, anticipacion);
+    while (segmentos.length < objetivoCantidad) {
+      nuevos.push(generarSiguiente());
+    }
+    return nuevos;
+  }
+
+  function registrarEntregaInfinita() {
+    entregas += 1;
+    tiempoRestante = Number((tiempoRestante + BONO_TIEMPO_INFINITO).toFixed(2));
+    multiplicador = Number((1 + entregas * PASO_MULTIPLICADOR_INFINITO).toFixed(1));
+    return {
+      entregas,
+      tiempoRestante,
+      bonoTiempo: BONO_TIEMPO_INFINITO,
+      multiplicador
+    };
+  }
+
+  function actualizarTiempo(dt) {
+    const paso = typeof dt === 'number' && Number.isFinite(dt) && dt > 0 ? dt : 0;
+    tiempoRestante = Math.max(0, Number((tiempoRestante - paso).toFixed(3)));
+    return tiempoRestante;
+  }
+
+  function obtenerSegmentoEnZ(z) {
+    const indice = Math.max(0, Math.floor(-Math.min(0, Number(z) || 0) / LARGO_SEGMENTO_INFINITO));
+    if (indice >= segmentos.length) {
+      asegurarSegmentosHasta(z, 2);
+    }
+    return segmentos[indice] || segmentos[segmentos.length - 1] || null;
+  }
+
+  function obtenerEstado() {
+    const ultimo = segmentos[segmentos.length - 1] || null;
+    return {
+      activo: true,
+      semilla: semillaNum,
+      segmentosGenerados: segmentos.length,
+      entregas,
+      tiempoRestante,
+      multiplicador,
+      bonoTiempoPorEntrega: BONO_TIEMPO_INFINITO,
+      biomaActual: ultimo ? ultimo.biomaId : DEFINICIONES_MAPAS[0].id
+    };
+  }
+
+  return {
+    obtenerSemilla: () => semillaNum,
+    generarSiguiente,
+    asegurarSegmentosHasta,
+    registrarEntregaInfinita,
+    actualizarTiempo,
+    obtenerSegmentoEnZ,
+    obtenerSegmentos: () => segmentos.slice(),
+    obtenerEstado
+  };
+}
+
+let instanciaActiva = null;
+
+function crearGeometriaCintaCarretera(mapa, ancho, zInicio, zFin, pasos, yOffset, usarAlturaRampa) {
+  const posiciones = [];
+  const uvs = [];
+  const indices = [];
+  const mitad = ancho * 0.5;
+  let distanciaAcumulada = 0;
+  let prevX = calcularCentroCarreteraMapa(mapa, zInicio);
+  let prevZ = zInicio;
+
+  for (let i = 0; i <= pasos; i++) {
+    const t = i / pasos;
+    const z = zInicio + (zFin - zInicio) * t;
+    const cx = calcularCentroCarreteraMapa(mapa, z);
+    const yRampa = usarAlturaRampa ? calcularAlturaRampaMapa(mapa, cx, z).altura : 0;
+    const y = yRampa + yOffset;
+    if (i > 0) {
+      distanciaAcumulada += Math.hypot(cx - prevX, z - prevZ);
+      prevX = cx;
+      prevZ = z;
+    }
+    const v = distanciaAcumulada / 8;
+    posiciones.push(cx - mitad, y, z, cx + mitad, y, z);
+    uvs.push(0, v, 1, v);
+    if (i < pasos) {
+      const base = i * 2;
+      indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    }
+  }
+
+  const geometria = new THREE.BufferGeometry();
+  geometria.setAttribute('position', new THREE.Float32BufferAttribute(posiciones, 3));
+  geometria.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometria.setIndex(indices);
+  geometria.computeVertexNormals();
+  return geometria;
+}
+
+function calcularCajaRotada(x, z, ancho, largo, alto, rotacionY = 0, yBase = 0) {
+  const c = Math.abs(Math.cos(rotacionY));
+  const s = Math.abs(Math.sin(rotacionY));
+  const anchoEnv = c * ancho + s * largo;
+  const largoEnv = s * ancho + c * largo;
+  return crearCajaAABB(x, z, anchoEnv, largoEnv, alto, yBase);
+}
+
+function crearLlamaToyBox(materiales, escala, rotY) {
+  const llama = new THREE.Group();
+
+  const cuerpo = new THREE.Mesh(materiales.geoCuerpo, materiales.lana);
+  cuerpo.position.set(0, 0.92, 0);
+  cuerpo.rotation.z = Math.PI / 2;
+  cuerpo.castShadow = true;
+  llama.add(cuerpo);
+
+  const manta = new THREE.Mesh(materiales.geoManta, materiales.aguayo);
+  manta.position.set(0, 0.98, 0);
+  manta.castShadow = true;
+  llama.add(manta);
+
+  const cuelloGrupo = new THREE.Group();
+  cuelloGrupo.position.set(0.42, 1.15, 0);
+
+  const cuello = new THREE.Mesh(materiales.geoCuello, materiales.lana);
+  cuello.position.set(0.08, 0.42, 0);
+  cuello.rotation.z = -0.18;
+  cuello.castShadow = true;
+  cuelloGrupo.add(cuello);
+
+  const cabeza = new THREE.Mesh(materiales.geoCabeza, materiales.lana);
+  cabeza.position.set(0.24, 0.88, 0);
+  cabeza.castShadow = true;
+  cuelloGrupo.add(cabeza);
+
+  const hocico = new THREE.Mesh(materiales.geoHocico, materiales.hocico);
+  hocico.position.set(0.46, 0.83, 0);
+  cuelloGrupo.add(hocico);
+
+  for (const dz of [-0.1, 0.1]) {
+    const oreja = new THREE.Mesh(materiales.geoOreja, materiales.lana);
+    oreja.position.set(0.14, 1.14, dz);
+    oreja.rotation.x = dz * 1.4;
+    cuelloGrupo.add(oreja);
+
+    const ojo = new THREE.Mesh(materiales.geoOjo, materiales.ojo);
+    ojo.position.set(0.35, 0.92, dz * 1.45);
+    cuelloGrupo.add(ojo);
+  }
+  llama.add(cuelloGrupo);
+
+  for (const dx of [-0.36, 0.36]) {
+    for (const dz of [-0.18, 0.18]) {
+      const pata = new THREE.Mesh(materiales.geoPata, materiales.lana);
+      pata.position.set(dx, 0.36, dz);
+      pata.castShadow = true;
+      llama.add(pata);
+    }
+  }
+
+  const cola = new THREE.Mesh(materiales.geoCola, materiales.lana);
+  cola.position.set(-0.58, 1.06, 0);
+  llama.add(cola);
+
+  llama.scale.setScalar(escala);
+  llama.rotation.y = rotY;
+  return { grupo: llama, cuello: cuelloGrupo };
+}
+
+function crearSistemaConfeti(x, z, registrar) {
+  const grupo = new THREE.Group();
+  grupo.position.set(x, 0.5, z);
+  const particulas = [];
+  const geo = new THREE.BoxGeometry(0.24, 0.06, 0.24);
+  registrar(geo);
+  const materiales = COLORES_CONFETI.map(color => {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.45 });
+    registrar(mat);
+    return mat;
+  });
+
+  for (let i = 0; i < 26; i++) {
+    const mesh = new THREE.Mesh(geo, materiales[i % materiales.length]);
+    mesh.visible = false;
+    grupo.add(mesh);
+    particulas.push({
+      mesh,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      rx: 0,
+      rz: 0,
+      vida: 0
+    });
+  }
+
+  return {
+    grupo,
+    disparar() {
+      for (let i = 0; i < particulas.length; i++) {
+        const angulo = (i / particulas.length) * Math.PI * 2 + (i % 3) * 0.22;
+        const empuje = 2.2 + (i % 5) * 0.7;
+        const p = particulas[i];
+        p.mesh.position.set(Math.cos(angulo) * 0.5, 0.4, Math.sin(angulo) * 0.5);
+        p.mesh.visible = true;
+        p.vx = Math.cos(angulo) * empuje;
+        p.vy = 6.5 + (i % 4) * 1.4;
+        p.vz = Math.sin(angulo) * empuje;
+        p.rx = 4 + (i % 5);
+        p.rz = 3 + (i % 4);
+        p.vida = 2.4 + (i % 3) * 0.35;
+      }
+    },
+    reiniciar() {
+      for (const p of particulas) {
+        p.vida = 0;
+        p.mesh.visible = false;
+      }
+    },
+    actualizar(dt) {
+      for (const p of particulas) {
+        if (p.vida <= 0) {
+          continue;
+        }
+        p.vida -= dt;
+        p.vy -= 11.5 * dt;
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.mesh.rotation.x += p.rx * dt;
+        p.mesh.rotation.z += p.rz * dt;
+        if (p.mesh.position.y < 0.08) {
+          p.mesh.position.y = 0.08;
+          p.vx *= 0.4;
+          p.vz *= 0.4;
+          p.vy = 0;
+        }
+        if (p.vida <= 0) {
+          p.mesh.visible = false;
+        }
+      }
+    }
+  };
+}
+
+export const DURACION_CINEMATICA_INTRO = 27;
+
+export const NIVELES_HUB_CASA = Object.freeze([
+  Object.freeze({ nivel: 1, nombre: 'Choza de Adobe', costo: 0 }),
+  Object.freeze({ nivel: 2, nombre: 'Casa de Ladrillo', costo: 600 }),
+  Object.freeze({ nivel: 3, nombre: 'Casa Andina 2 Pisos', costo: 1600 }),
+  Object.freeze({ nivel: 4, nombre: 'Mansión Andina', costo: 3500 })
+]);
+
+export const ACTOS_CINEMATICA_INTRO = Object.freeze([
+  Object.freeze({
+    acto: 1,
+    inicio: 0,
+    fin: 7,
+    subtitulo: 'En lo alto de la cordillera, tu humilde choza de adobe y una fogata marcan el inicio del viaje.'
+  }),
+  Object.freeze({
+    acto: 2,
+    inicio: 7,
+    fin: 14,
+    subtitulo: 'El viento arrastra un cartel hasta tu puerta: «SE BUSCA REPARTIDOR — PAGO AL DÍA».'
+  }),
+  Object.freeze({
+    acto: 3,
+    inicio: 14,
+    fin: 21,
+    subtitulo: 'Te colocas tu sombrero andino y subes a La Chatita prestada por Don Rogelio.'
+  }),
+  Object.freeze({
+    acto: 4,
+    inicio: 21,
+    fin: 27,
+    subtitulo: 'Con S/ 50 en el bolsillo arrancas tu carrera: de choza a mansión en la cordillera.'
+  })
+]);
+
+function crearTexturaAdobe(registrar) {
+  const canvas = crearCanvas(256, 256);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#9c7858';
+  ctx.fillRect(0, 0, 256, 256);
+  const azar = crearAzar(612);
+  const filas = 8;
+  const cols = 4;
+  const h = 256 / filas;
+  const w = 256 / cols;
+  const tonos = ['#a6815e', '#94704f', '#b28c68', '#8b6849'];
+  for (let r = 0; r < filas; r++) {
+    const desp = (r % 2) * (w * 0.5);
+    for (let c = -1; c <= cols; c++) {
+      ctx.fillStyle = tonos[(r * 3 + c + 4) % tonos.length];
+      ctx.fillRect(c * w + desp + 2, r * h + 2, w - 4, h - 4);
+    }
+  }
+  for (let i = 0; i < 320; i++) {
+    ctx.fillStyle = azar() > 0.5 ? 'rgba(60, 40, 22, 0.16)' : 'rgba(255, 240, 210, 0.1)';
+    ctx.fillRect(azar() * 256, azar() * 256, 2 + azar() * 5, 2 + azar() * 3);
+  }
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 2, 2);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaLadrillo(registrar) {
+  const canvas = crearCanvas(256, 256);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#e2d7c5';
+  ctx.fillRect(0, 0, 256, 256);
+  const tonos = ['#c45d3e', '#b55235', '#cf6848', '#a84a2f'];
+  const filas = 10;
+  const cols = 5;
+  const h = 256 / filas;
+  const w = 256 / cols;
+  for (let r = 0; r < filas; r++) {
+    const desp = (r % 2) * (w * 0.5);
+    for (let c = -1; c <= cols; c++) {
+      ctx.fillStyle = tonos[(r * 2 + c + 6) % tonos.length];
+      ctx.fillRect(c * w + desp + 2, r * h + 2, w - 4, h - 4);
+    }
+  }
+  ctx.fillStyle = 'rgba(254, 243, 199, 0.42)';
+  ctx.fillRect(0, 188, 256, 68);
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 2, 2);
+  registrar(textura);
+  return textura;
+}
+
+function crearTexturaCartelSeBusca(registrar) {
+  const canvas = crearCanvas(512, 320);
+  if (!canvas) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#f3dfc1';
+  ctx.fillRect(0, 0, 512, 320);
+  ctx.strokeStyle = '#7c2d12';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(16, 16, 480, 288);
+  ctx.fillStyle = '#b91c1c';
+  ctx.fillRect(36, 36, 440, 66);
+  ctx.fillStyle = '#fff7ed';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('SE BUSCA REPARTIDOR', 256, 70);
+  ctx.fillStyle = '#451a03';
+  ctx.font = 'bold 42px sans-serif';
+  ctx.fillText('PAGO AL DÍA', 256, 160);
+  ctx.fillStyle = '#92400e';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText('RUTA ANDINA · DON ROGELIO', 256, 224);
+  ctx.fillStyle = '#15803d';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.fillText('INICIO CON S/ 50 + LA CHATITA', 256, 268);
+  const textura = new THREE.CanvasTexture(canvas);
+  textura.colorSpace = THREE.SRGBColorSpace;
+  textura.needsUpdate = true;
+  registrar(textura);
+  return textura;
+}
+
+function crearVehiculoExhibicionHub(tipo, registrar) {
+  const veh = new THREE.Group();
+  const matRueda = registrar(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 }));
+  const matRin = registrar(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4, metalness: 0.5 }));
+  const matVidrio = registrar(new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.15, metalness: 0.35 }));
+  const matFaro = registrar(new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 0.25, roughness: 0.2 }));
+
+  const colores = {
+    chatita: { cuerpo: 0xc2410c, detalle: 0x7c2d12, largo: 4.1, ancho: 1.9 },
+    toro: { cuerpo: 0x0284c7, detalle: 0xf8fafc, largo: 4.5, ancho: 2.0 },
+    condor: { cuerpo: 0xeab308, detalle: 0x1e293b, largo: 3.8, ancho: 2.1 },
+    titan: { cuerpo: 0x15803d, detalle: 0xf59e0b, largo: 5.4, ancho: 2.35 }
+  };
+  const cfg = colores[tipo] || colores.chatita;
+  const matCuerpo = registrar(new THREE.MeshStandardMaterial({ color: cfg.cuerpo, roughness: tipo === 'chatita' ? 0.85 : 0.42, metalness: 0.2 }));
+  const matDetalle = registrar(new THREE.MeshStandardMaterial({ color: cfg.detalle, roughness: 0.65 }));
+
+  const chasis = new THREE.Mesh(registrar(new THREE.BoxGeometry(cfg.ancho, 0.68, cfg.largo)), matCuerpo);
+  chasis.position.y = 0.72;
+  chasis.castShadow = true;
+  chasis.receiveShadow = true;
+  veh.add(chasis);
+
+  if (tipo === 'toro') {
+    const furgon = new THREE.Mesh(registrar(new THREE.BoxGeometry(cfg.ancho * 0.96, 1.32, cfg.largo * 0.78)), matDetalle);
+    furgon.position.set(0, 1.52, -0.15);
+    furgon.castShadow = true;
+    veh.add(furgon);
+  } else if (tipo === 'condor') {
+    const jaula = new THREE.Mesh(registrar(new THREE.BoxGeometry(cfg.ancho * 0.76, 0.82, 1.65)), matDetalle);
+    jaula.position.set(0, 1.38, 0.15);
+    jaula.castShadow = true;
+    veh.add(jaula);
+  } else if (tipo === 'titan') {
+    const cabina = new THREE.Mesh(registrar(new THREE.BoxGeometry(cfg.ancho * 0.92, 1.35, 1.65)), matCuerpo);
+    cabina.position.set(0, 1.62, 1.45);
+    cabina.castShadow = true;
+    veh.add(cabina);
+    const tolva = new THREE.Mesh(registrar(new THREE.BoxGeometry(cfg.ancho * 0.94, 0.95, 2.95)), matDetalle);
+    tolva.position.set(0, 1.42, -0.95);
+    tolva.castShadow = true;
+    veh.add(tolva);
+  } else {
+    const cabina = new THREE.Mesh(registrar(new THREE.BoxGeometry(cfg.ancho * 0.88, 0.92, 1.45)), matCuerpo);
+    cabina.position.set(0, 1.46, 0.62);
+    cabina.castShadow = true;
+    veh.add(cabina);
+    const baranda = new THREE.Mesh(registrar(new THREE.BoxGeometry(cfg.ancho * 0.9, 0.42, 1.95)), matDetalle);
+    baranda.position.set(0, 1.18, -1.0);
+    baranda.castShadow = true;
+    veh.add(baranda);
+  }
+
+  const parabrisas = new THREE.Mesh(registrar(new THREE.BoxGeometry(cfg.ancho * 0.76, 0.48, 0.12)), matVidrio);
+  parabrisas.position.set(0, tipo === 'titan' ? 1.72 : 1.5, tipo === 'titan' ? 2.26 : 1.34);
+  veh.add(parabrisas);
+
+  const ejesZ = tipo === 'titan' ? [1.7, -0.45, -1.75] : [1.25, -1.25];
+  const geoRueda = registrar(new THREE.CylinderGeometry(0.42, 0.42, 0.34, 14));
+  const geoRin = registrar(new THREE.CylinderGeometry(0.22, 0.22, 0.36, 10));
+  for (const ez of ejesZ) {
+    for (const lado of [-1, 1]) {
+      const rueda = new THREE.Mesh(geoRueda, matRueda);
+      rueda.rotation.z = Math.PI / 2;
+      rueda.position.set(lado * (cfg.ancho * 0.5 + 0.04), 0.42, ez);
+      rueda.castShadow = true;
+      veh.add(rueda);
+
+      const rin = new THREE.Mesh(geoRin, matRin);
+      rin.rotation.z = Math.PI / 2;
+      rin.position.set(lado * (cfg.ancho * 0.5 + 0.04), 0.42, ez);
+      veh.add(rin);
+    }
+  }
+
+  const faros = [];
+  const geoFaro = registrar(new THREE.BoxGeometry(0.32, 0.2, 0.12));
+  for (const lado of [-1, 1]) {
+    const faro = new THREE.Mesh(geoFaro, matFaro);
+    faro.position.set(lado * (cfg.ancho * 0.32), 0.76, cfg.largo * 0.5 + 0.02);
+    veh.add(faro);
+    faros.push(faro);
+  }
+
+  return { grupo: veh, materialFaro: matFaro, faros };
+}
+
+function crearRepartidorIntro(registrar) {
+  const persona = new THREE.Group();
+  const matPiel = registrar(new THREE.MeshStandardMaterial({ color: 0xe6b89c, roughness: 0.72 }));
+  const matPoncho = registrar(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.75 }));
+  const matPantalon = registrar(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 }));
+  const matSombrero = registrar(new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.82 }));
+  const matCinta = registrar(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 }));
+
+  const piernas = new THREE.Mesh(registrar(new THREE.CylinderGeometry(0.22, 0.24, 0.75, 10)), matPantalon);
+  piernas.position.y = 0.38;
+  piernas.castShadow = true;
+  persona.add(piernas);
+
+  const torso = new THREE.Mesh(registrar(new THREE.ConeGeometry(0.45, 0.92, 10)), matPoncho);
+  torso.position.y = 1.02;
+  torso.castShadow = true;
+  persona.add(torso);
+
+  const cabeza = new THREE.Mesh(registrar(new THREE.SphereGeometry(0.26, 12, 10)), matPiel);
+  cabeza.position.y = 1.62;
+  cabeza.castShadow = true;
+  persona.add(cabeza);
+
+  const sombrero = new THREE.Group();
+  const ala = new THREE.Mesh(registrar(new THREE.CylinderGeometry(0.48, 0.5, 0.07, 14)), matSombrero);
+  sombrero.add(ala);
+  const copa = new THREE.Mesh(registrar(new THREE.CylinderGeometry(0.24, 0.28, 0.26, 12)), matSombrero);
+  copa.position.y = 0.14;
+  sombrero.add(copa);
+  const cinta = new THREE.Mesh(registrar(new THREE.CylinderGeometry(0.265, 0.275, 0.07, 12)), matCinta);
+  cinta.position.y = 0.06;
+  sombrero.add(cinta);
+  sombrero.position.set(0.42, 1.12, 0.16);
+  sombrero.rotation.z = -0.65;
+  persona.add(sombrero);
+
+  return { grupo: persona, sombrero };
+}
+
+function crearPerroToyBox(registrar, colorPelaje = 0x92400e) {
+  const perro = new THREE.Group();
+  const matPelaje = registrar(new THREE.MeshStandardMaterial({ color: colorPelaje, roughness: 0.88 }));
+  const matHocico = registrar(new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.5 }));
+  const matCollar = registrar(new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.45 }));
+
+  const cuerpo = new THREE.Mesh(registrar(new THREE.BoxGeometry(0.46, 0.34, 0.82)), matPelaje);
+  cuerpo.position.set(0, 0.44, 0);
+  cuerpo.castShadow = true;
+  perro.add(cuerpo);
+
+  const cabeza = new THREE.Mesh(registrar(new THREE.BoxGeometry(0.32, 0.28, 0.34)), matPelaje);
+  cabeza.position.set(0, 0.66, 0.42);
+  cabeza.castShadow = true;
+  perro.add(cabeza);
+
+  const hocico = new THREE.Mesh(registrar(new THREE.BoxGeometry(0.16, 0.12, 0.18)), matHocico);
+  hocico.position.set(0, 0.61, 0.62);
+  perro.add(hocico);
+
+  const collar = new THREE.Mesh(registrar(new THREE.CylinderGeometry(0.16, 0.18, 0.08, 8)), matCollar);
+  collar.position.set(0, 0.56, 0.26);
+  perro.add(collar);
+
+  const geoOreja = registrar(new THREE.BoxGeometry(0.08, 0.16, 0.1));
+  for (const dx of [-0.14, 0.14]) {
+    const oreja = new THREE.Mesh(geoOreja, matHocico);
+    oreja.position.set(dx, 0.72, 0.36);
+    perro.add(oreja);
+  }
+
+  const patas = [];
+  const geoPata = registrar(new THREE.CylinderGeometry(0.055, 0.05, 0.32, 6));
+  for (const dx of [-0.14, 0.14]) {
+    for (const dz of [-0.28, 0.28]) {
+      const pata = new THREE.Mesh(geoPata, matPelaje);
+      pata.position.set(dx, 0.16, dz);
+      pata.castShadow = true;
+      perro.add(pata);
+      patas.push(pata);
+    }
+  }
+
+  const cola = new THREE.Mesh(registrar(new THREE.CylinderGeometry(0.04, 0.05, 0.34, 6)), matPelaje);
+  cola.position.set(0, 0.62, -0.46);
+  cola.rotation.x = -0.65;
+  perro.add(cola);
+
+  return { grupo: perro, cola, patas };
+}
+
+function crearPeatonToyBox(registrar, colorPoncho = 0xe11d48, colorSombrero = 0xf59e0b) {
+  const persona = new THREE.Group();
+  const matPiel = registrar(new THREE.MeshStandardMaterial({ color: 0xe6b89c, roughness: 0.72 }));
+  const matPoncho = registrar(new THREE.MeshStandardMaterial({ color: colorPoncho, roughness: 0.7 }));
+  const matPantalon = registrar(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 }));
+  const matSombrero = registrar(new THREE.MeshStandardMaterial({ color: colorSombrero, roughness: 0.75 }));
+
+  const piernas = new THREE.Mesh(registrar(new THREE.CylinderGeometry(0.2, 0.22, 0.72, 8)), matPantalon);
+  piernas.position.y = 0.36;
+  piernas.castShadow = true;
+  persona.add(piernas);
+
+  const torso = new THREE.Mesh(registrar(new THREE.ConeGeometry(0.42, 0.86, 10)), matPoncho);
+  torso.position.y = 0.98;
+  torso.castShadow = true;
+  persona.add(torso);
+
+  const cabeza = new THREE.Mesh(registrar(new THREE.SphereGeometry(0.24, 10, 8)), matPiel);
+  cabeza.position.y = 1.56;
+  cabeza.castShadow = true;
+  persona.add(cabeza);
+
+  const ala = new THREE.Mesh(registrar(new THREE.CylinderGeometry(0.42, 0.44, 0.06, 12)), matSombrero);
+  ala.position.y = 1.76;
+  persona.add(ala);
+  const copa = new THREE.Mesh(registrar(new THREE.CylinderGeometry(0.22, 0.26, 0.24, 10)), matSombrero);
+  copa.position.y = 1.88;
+  persona.add(copa);
+
+  const brazos = new THREE.Group();
+  brazos.position.y = 1.18;
+  const geoBrazo = registrar(new THREE.BoxGeometry(0.14, 0.46, 0.14));
+  for (const lado of [-1, 1]) {
+    const brazo = new THREE.Mesh(geoBrazo, matPoncho);
+    brazo.position.set(lado * 0.38, -0.05, 0);
+    brazo.rotation.z = lado * 0.45;
+    brazos.add(brazo);
+  }
+  persona.add(brazos);
+
+  return { grupo: persona, brazos };
+}
+
+function crearVehiculoTrafico3D(tipo, registrar) {
+  const veh = new THREE.Group();
+  const esQuitanieves = tipo === 'quitanieves';
+  const esContrario = tipo === 'auto-contrario';
+  const colorCarroceria = esQuitanieves ? 0xf59e0b : esContrario ? 0xef4444 : 0x3b82f6;
+  const largo = esQuitanieves ? 4.9 : 3.9;
+  const ancho = esQuitanieves ? 2.25 : 1.9;
+  const altoBase = esQuitanieves ? 0.95 : 0.65;
+
+  const matCarroceria = registrar(new THREE.MeshStandardMaterial({ color: colorCarroceria, roughness: 0.48, metalness: 0.22 }));
+  const matCabina = registrar(new THREE.MeshStandardMaterial({ color: esQuitanieves ? 0x1e293b : 0xf8fafc, roughness: 0.4 }));
+  const matRueda = registrar(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 }));
+  const matFaro = registrar(new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xfacc15,
+    emissiveIntensity: esContrario ? 2.6 : 1.2,
+    roughness: 0.2
+  }));
+  const matFreno = registrar(new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xdc2626,
+    emissiveIntensity: 1.4,
+    roughness: 0.2
+  }));
+
+  const chasis = new THREE.Mesh(registrar(new THREE.BoxGeometry(ancho, altoBase, largo)), matCarroceria);
+  chasis.position.y = 0.42 + altoBase * 0.5;
+  chasis.castShadow = true;
+  chasis.receiveShadow = true;
+  veh.add(chasis);
+
+  const cabina = new THREE.Mesh(registrar(new THREE.BoxGeometry(ancho * 0.84, esQuitanieves ? 0.92 : 0.68, largo * 0.48)), matCabina);
+  cabina.position.set(0, 0.42 + altoBase + (esQuitanieves ? 0.42 : 0.3), esQuitanieves ? 0.45 : -0.1);
+  cabina.castShadow = true;
+  veh.add(cabina);
+
+  if (esQuitanieves) {
+    const matPala = registrar(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45, metalness: 0.55 }));
+    const pala = new THREE.Mesh(registrar(new THREE.BoxGeometry(ancho + 0.65, 0.82, 0.28)), matPala);
+    pala.position.set(0, 0.52, largo * 0.5 + 0.35);
+    pala.rotation.y = 0.22;
+    pala.castShadow = true;
+    veh.add(pala);
+
+    const baliza = new THREE.Mesh(
+      registrar(new THREE.CylinderGeometry(0.16, 0.18, 0.22, 8)),
+      registrar(new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xf97316, emissiveIntensity: 2.2 }))
+    );
+    baliza.position.set(0, 2.38, 0.45);
+    veh.add(baliza);
+  }
+
+  const geoRueda = registrar(new THREE.CylinderGeometry(0.38, 0.38, 0.3, 12));
+  for (const ez of [-largo * 0.32, largo * 0.32]) {
+    for (const lado of [-1, 1]) {
+      const rueda = new THREE.Mesh(geoRueda, matRueda);
+      rueda.rotation.z = Math.PI / 2;
+      rueda.position.set(lado * (ancho * 0.5 + 0.04), 0.38, ez);
+      rueda.castShadow = true;
+      veh.add(rueda);
+    }
+  }
+
+  const geoFaro = registrar(new THREE.BoxGeometry(0.28, 0.18, 0.12));
+  for (const lado of [-1, 1]) {
+    const faro = new THREE.Mesh(geoFaro, matFaro);
+    faro.position.set(lado * (ancho * 0.32), 0.72, largo * 0.5 + 0.03);
+    veh.add(faro);
+
+    const luzTras = new THREE.Mesh(geoFaro, matFreno);
+    luzTras.position.set(lado * (ancho * 0.32), 0.72, -largo * 0.5 - 0.03);
+    veh.add(luzTras);
+  }
+
+  return { grupo: veh };
+}
+
+function crearTrenAndino3D(registrar) {
+  const tren = new THREE.Group();
+  const matLoco = registrar(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.35 }));
+  const matVagon = registrar(new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.5, metalness: 0.25 }));
+  const matTecho = registrar(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.4 }));
+  const matAmarillo = registrar(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 }));
+  const matFoco = registrar(new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfde047, emissiveIntensity: 3.0 }));
+  const matRueda = registrar(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7, metalness: 0.5 }));
+
+  const loco = new THREE.Mesh(registrar(new THREE.BoxGeometry(5.6, 2.7, 2.8)), matLoco);
+  loco.position.set(6.2, 1.85, 0);
+  loco.castShadow = true;
+  tren.add(loco);
+
+  const nariz = new THREE.Mesh(registrar(new THREE.BoxGeometry(1.4, 1.8, 2.6)), matAmarillo);
+  nariz.position.set(9.4, 1.35, 0);
+  tren.add(nariz);
+
+  const chimenea = new THREE.Mesh(registrar(new THREE.CylinderGeometry(0.28, 0.36, 1.1, 10)), matTecho);
+  chimenea.position.set(8.2, 3.65, 0);
+  tren.add(chimenea);
+
+  const foco = new THREE.Mesh(registrar(new THREE.SphereGeometry(0.35, 10, 8)), matFoco);
+  foco.position.set(10.1, 2.1, 0);
+  tren.add(foco);
+
+  for (let v = 0; v < 2; v++) {
+    const vx = 0.2 - v * 6.2;
+    const vagon = new THREE.Mesh(registrar(new THREE.BoxGeometry(5.6, 2.5, 2.75)), v % 2 === 0 ? matVagon : matAmarillo);
+    vagon.position.set(vx, 1.75, 0);
+    vagon.castShadow = true;
+    tren.add(vagon);
+
+    const techo = new THREE.Mesh(registrar(new THREE.BoxGeometry(5.8, 0.26, 2.85)), matTecho);
+    techo.position.set(vx, 3.12, 0);
+    tren.add(techo);
+  }
+
+  const geoRueda = registrar(new THREE.CylinderGeometry(0.45, 0.45, 0.32, 10));
+  for (let rx = -8; rx <= 8; rx += 3.2) {
+    for (const dz of [-1.25, 1.25]) {
+      const rueda = new THREE.Mesh(geoRueda, matRueda);
+      rueda.rotation.x = Math.PI / 2;
+      rueda.position.set(rx, 0.45, dz);
+      tren.add(rueda);
+    }
+  }
+
+  return { grupo: tren };
+}
+
+function resolverDefinicionMapa(idMapa) {
+  if (!idMapa) {
+    return DEFINICIONES_MAPAS[0];
+  }
+  return DEFINICIONES_MAPAS.find(item => item.id === idMapa) || DEFINICIONES_MAPAS[0];
+}
+
+export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id) {
+  const grupo = new THREE.Group();
+  if (scene && typeof scene.add === 'function') {
+    scene.add(grupo);
+  }
+
+  const puestos = [];
+  const obstaculos = [];
+  const puenteActual = { zInicio: PUENTE.zInicio, zFin: PUENTE.zFin, ancho: ANCHO_CARRETERA + 2.4, tipo: 'colgante' };
+
+  let mapaActual = resolverDefinicionMapa(idMapa);
+  let recursosDescartables = [];
+  let nubes = [];
+  let llamas = [];
+  let banderines = [];
+  let barrerasAnimadas = [];
+  let traficoVivoActores = [];
+  let crucesFerroviariosActivos = [];
+  let peligrosEspecialesActivos = [];
+  let particulasClima = [];
+  let ondasBocinaActivas = [];
+  let grietasLavaAnimadas = [];
+  let generadorInfinito = null;
+  let segmentosInfinitosRenderizados = new Set();
+  let vientoLateralActual = 0;
+  let rafagaActivaActual = false;
+  let humoFogata = [];
+  let mascotaPatio = null;
+  let trofeosGiratorios = [];
+  let actoresCinematica = null;
+  let modoEscenario = 'ruta';
+  let nivelCasaHub = 1;
+  let orbitaHubAngulo = 0.55;
+  let cinematicaEstado = {
+    activa: false,
+    tiempo: 0,
+    duracion: DURACION_CINEMATICA_INTRO,
+    progreso: 0,
+    acto: 1,
+    subtitulo: ACTOS_CINEMATICA_INTRO[0].subtitulo,
+    terminada: false
+  };
+  let texturaRioActiva = null;
+  let materialRioActivo = null;
+  let tiempoInterno = 0;
+
+  function registrarRecurso(recurso) {
+    if (recurso && typeof recurso.dispose === 'function') {
+      recursosDescartables.push(recurso);
+    }
+    return recurso;
+  }
+
+  function limpiarEscenarioActual() {
+    while (grupo.children.length > 0) {
+      grupo.remove(grupo.children[0]);
+    }
+    for (const recurso of recursosDescartables) {
+      try {
+        recurso.dispose();
+      } catch {
+      }
+    }
+    recursosDescartables = [];
+    nubes = [];
+    llamas = [];
+    banderines = [];
+    barrerasAnimadas = [];
+    traficoVivoActores = [];
+    crucesFerroviariosActivos = [];
+    peligrosEspecialesActivos = [];
+    particulasClima = [];
+    ondasBocinaActivas = [];
+    grietasLavaAnimadas = [];
+    segmentosInfinitosRenderizados = new Set();
+    vientoLateralActual = 0;
+    rafagaActivaActual = false;
+    humoFogata = [];
+    mascotaPatio = null;
+    trofeosGiratorios = [];
+    actoresCinematica = null;
+    texturaRioActiva = null;
+    materialRioActivo = null;
+    puestos.length = 0;
+    obstaculos.length = 0;
+  }
+
+  function crearPasosConstruccionMapa(definicion) {
+    let azar = null;
+    let largoCanon = 0;
+    let zCanon = 0;
+    let texturaRoca = null;
+    let materialAguayo = null;
+
+    return [
+      {
+        porcentaje: 18,
+        etapa: 'Generando cielo y atmósfera del bioma...',
+        ejecutar: () => {
+          limpiarEscenarioActual();
+          modoEscenario = 'ruta';
+          cinematicaEstado.activa = false;
+          mapaActual = definicion;
+          puenteActual.zInicio = definicion.puente.zInicio;
+          puenteActual.zFin = definicion.puente.zFin;
+          puenteActual.ancho = definicion.puente.ancho;
+          puenteActual.tipo = definicion.puente.tipo;
+          azar = crearAzar(definicion.semilla);
+
+          if (scene) {
+            scene.background = new THREE.Color(definicion.fondoColor);
+            scene.fog = new THREE.FogExp2(definicion.nieblaColor, definicion.nieblaDensidad);
+          }
+
+          const texturaCielo = crearTexturaCielo(definicion.cielo, definicion.estrellas, registrarRecurso);
+          const domoCielo = new THREE.Mesh(
+            registrarRecurso(new THREE.SphereGeometry(520, 24, 16)),
+            registrarRecurso(
+              new THREE.MeshBasicMaterial({
+                map: texturaCielo || null,
+                color: texturaCielo ? 0xffffff : definicion.fondoColor,
+                side: THREE.BackSide,
+                fog: false,
+                depthWrite: false
+              })
+            )
+          );
+          domoCielo.position.set(0, 25, -160);
+          grupo.add(domoCielo);
+
+          const luzHemi = new THREE.HemisphereLight(
+            definicion.luces.hemiCielo,
+            definicion.luces.hemiTierra,
+            definicion.luces.hemiIntensidad
+          );
+          grupo.add(luzHemi);
+
+          const sol = new THREE.DirectionalLight(definicion.luces.solColor, definicion.luces.solIntensidad);
+          sol.position.set(...definicion.luces.solPos);
+          sol.castShadow = true;
+          sol.shadow.mapSize.set(2048, 2048);
+          sol.shadow.camera.near = 15;
+          sol.shadow.camera.far = 460;
+          sol.shadow.camera.left = -120;
+          sol.shadow.camera.right = 120;
+          sol.shadow.camera.top = 220;
+          sol.shadow.camera.bottom = -220;
+          sol.shadow.bias = -0.0004;
+          grupo.add(sol);
+        }
+      },
+      {
+        porcentaje: 38,
+        etapa: 'Pintando terreno, cañón y río andino...',
+        ejecutar: () => {
+          const texturaTerreno = crearTexturaTerreno(definicion.terreno, registrarRecurso);
+          const materialSuelo = registrarRecurso(
+            new THREE.MeshStandardMaterial({
+              map: texturaTerreno || null,
+              color: texturaTerreno ? 0xffffff : definicion.terreno.base,
+              roughness: 0.92,
+              metalness: 0.02
+            })
+          );
+
+          function agregarPlanoSuelo(zA, zB) {
+            const largo = Math.abs(zB - zA);
+            const plano = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(540, largo)), materialSuelo);
+            plano.rotation.x = -Math.PI / 2;
+            plano.position.set(0, 0, (zA + zB) * 0.5);
+            plano.receiveShadow = true;
+            grupo.add(plano);
+          }
+
+          agregarPlanoSuelo(55, puenteActual.zInicio);
+          agregarPlanoSuelo(puenteActual.zFin, -430);
+
+          largoCanon = puenteActual.zInicio - puenteActual.zFin;
+          zCanon = (puenteActual.zInicio + puenteActual.zFin) * 0.5;
+          texturaRoca = crearTexturaRocaAndina(definicion.rocaColores, registrarRecurso);
+          const materialRocaPared = registrarRecurso(
+            new THREE.MeshStandardMaterial({
+              map: texturaRoca || null,
+              color: texturaRoca ? 0xffffff : definicion.rocaColores[0],
+              roughness: 0.88,
+              side: THREE.DoubleSide
+            })
+          );
+
+          const fondoCanon = new THREE.Mesh(
+            registrarRecurso(new THREE.PlaneGeometry(540, largoCanon)),
+            registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x26211c, roughness: 0.95 }))
+          );
+          fondoCanon.rotation.x = -Math.PI / 2;
+          fondoCanon.position.set(0, -14.2, zCanon);
+          fondoCanon.receiveShadow = true;
+          grupo.add(fondoCanon);
+
+          for (const zPared of [puenteActual.zInicio, puenteActual.zFin]) {
+            const pared = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(540, 14.5)), materialRocaPared);
+            pared.position.set(0, -7.1, zPared);
+            grupo.add(pared);
+          }
+
+          texturaRioActiva = crearTexturaRio(definicion.rio, registrarRecurso);
+          materialRioActivo = registrarRecurso(
+            new THREE.MeshStandardMaterial({
+              map: texturaRioActiva || null,
+              color: texturaRioActiva ? 0xffffff : definicion.rio.base,
+              emissive: definicion.rio.emisivo,
+              emissiveIntensity: 0.35,
+              roughness: 0.18,
+              metalness: 0.25
+            })
+          );
+          const rio = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(540, largoCanon * 0.7)), materialRioActivo);
+          rio.rotation.x = -Math.PI / 2;
+          rio.position.set(0, -13.4, zCanon);
+          grupo.add(rio);
+        }
+      },
+      {
+        porcentaje: 60,
+        etapa: 'Trazando carretera, rampas y puente...',
+        ejecutar: () => {
+          const texturaAsfalto = crearTexturaAsfalto(definicion.asfalto, registrarRecurso);
+          const materialAsfalto = registrarRecurso(
+            new THREE.MeshStandardMaterial({
+              map: texturaAsfalto || null,
+              color: texturaAsfalto ? 0xffffff : definicion.asfalto.base,
+              roughness: 0.84,
+              metalness: 0.05
+            })
+          );
+
+          const tramoPrevio = new THREE.Mesh(
+            registrarRecurso(crearGeometriaCintaCarretera(definicion, ANCHO_CARRETERA, 12, puenteActual.zInicio, 72, 0.06, false)),
+            materialAsfalto
+          );
+          tramoPrevio.receiveShadow = true;
+          grupo.add(tramoPrevio);
+
+          const tramoPosterior = new THREE.Mesh(
+            registrarRecurso(crearGeometriaCintaCarretera(definicion, ANCHO_CARRETERA, puenteActual.zFin, -LARGO_CARRETERA - 8, 96, 0.06, false)),
+            materialAsfalto
+          );
+          tramoPosterior.receiveShadow = true;
+          grupo.add(tramoPosterior);
+
+          const texturaHielo = definicion.tramosHielo.length > 0 ? crearTexturaHielo(registrarRecurso) : null;
+          if (texturaHielo) {
+            const materialHielo = registrarRecurso(
+              new THREE.MeshStandardMaterial({
+                map: texturaHielo,
+                roughness: 0.08,
+                metalness: 0.18,
+                transparent: true,
+                opacity: 0.82
+              })
+            );
+            for (const tramo of definicion.tramosHielo) {
+              const hielo = new THREE.Mesh(
+                registrarRecurso(crearGeometriaCintaCarretera(definicion, ANCHO_CARRETERA - 0.5, tramo.zInicio, tramo.zFin, 24, 0.095, false)),
+                materialHielo
+              );
+              hielo.receiveShadow = true;
+              grupo.add(hielo);
+            }
+          }
+
+          if (definicion.rampas.length > 0) {
+            const texturaRampa = crearTexturaRampa(registrarRecurso);
+            const materialRampa = registrarRecurso(
+              new THREE.MeshStandardMaterial({
+                map: texturaRampa || null,
+                color: texturaRampa ? 0xffffff : 0xd97706,
+                roughness: 0.65
+              })
+            );
+            const materialSoporteRampa = registrarRecurso(
+              new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 })
+            );
+            for (const rampa of definicion.rampas) {
+              const zInicio = rampa.zCentro + rampa.largo * 0.5;
+              const zFin = rampa.zCentro - rampa.largo * 0.5;
+              const superficieRampa = new THREE.Mesh(
+                registrarRecurso(crearGeometriaCintaCarretera(definicion, ANCHO_CARRETERA - 0.8, zInicio, zFin, 20, 0.11, true)),
+                materialRampa
+              );
+              superficieRampa.castShadow = true;
+              superficieRampa.receiveShadow = true;
+              grupo.add(superficieRampa);
+
+              const cx = calcularCentroCarreteraMapa(definicion, rampa.zCentro);
+              const baseSoporte = new THREE.Mesh(
+                registrarRecurso(new THREE.BoxGeometry(ANCHO_CARRETERA - 1.1, rampa.alto * 0.85, rampa.largo * 0.42)),
+                materialSoporteRampa
+              );
+              baseSoporte.position.set(cx, rampa.alto * 0.42, rampa.zCentro - rampa.largo * 0.1);
+              baseSoporte.castShadow = true;
+              baseSoporte.receiveShadow = true;
+              grupo.add(baseSoporte);
+            }
+          }
+
+          const texturaAguayo = crearTexturaAguayo(registrarRecurso);
+          materialAguayo = registrarRecurso(
+            new THREE.MeshStandardMaterial({
+              map: texturaAguayo || null,
+              color: texturaAguayo ? 0xffffff : 0xe11d48,
+              roughness: 0.72,
+              side: THREE.DoubleSide
+            })
+          );
+
+          construirPuente(definicion, largoCanon, zCanon, materialAguayo);
+
+          const geoBolardo = registrarRecurso(new THREE.CylinderGeometry(0.14, 0.18, 0.95, 8));
+          const geoTapaBolardo = registrarRecurso(new THREE.SphereGeometry(0.16, 8, 8));
+          const matBolardo = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.6 }));
+          const matTapaBolardo = registrarRecurso(
+            new THREE.MeshStandardMaterial({
+              color: definicion.conFaroles ? 0xfbbf24 : 0xf97316,
+              emissive: definicion.conFaroles ? 0xf59e0b : 0x000000,
+              emissiveIntensity: definicion.conFaroles ? 0.7 : 0,
+              roughness: 0.4
+            })
+          );
+          for (let z = 4; z >= -LARGO_CARRETERA; z -= 14) {
+            if (z <= puenteActual.zInicio + 4 && z >= puenteActual.zFin - 4) {
+              continue;
+            }
+            const cx = calcularCentroCarreteraMapa(definicion, z);
+            for (const lado of [-1, 1]) {
+              const bx = cx + lado * (ANCHO_CARRETERA * 0.5 + 0.75);
+              const puestoCerca = definicion.puestosBase.some(p => Math.abs(z - p.z) < 7 && p.lado === lado);
+              if (puestoCerca) {
+                continue;
+              }
+              const poste = new THREE.Mesh(geoBolardo, matBolardo);
+              poste.position.set(bx, 0.48, z);
+              poste.castShadow = true;
+              grupo.add(poste);
+              const tapa = new THREE.Mesh(geoTapaBolardo, matTapaBolardo);
+              tapa.position.set(bx, 0.98, z);
+              grupo.add(tapa);
+            }
+          }
+        }
+      },
+      {
+        porcentaje: 82,
+        etapa: 'Levantando cordillera, bioma y clima dinámico...',
+        ejecutar: () => {
+          construirMontanas(definicion, texturaRoca, azar);
+          construirArboles(definicion, azar);
+          construirLlamas(definicion, materialAguayo, azar);
+          construirNubes(definicion, azar);
+          if (definicion.conFaroles) {
+            construirFarolesNocturnos(definicion);
+          }
+          construirPropsBioma(definicion, materialAguayo, azar);
+          construirClima3D(definicion, azar);
+        }
+      },
+      {
+        porcentaje: 100,
+        etapa: 'Calibrando puestos, tráfico vivo, trenes y OBB al 85%...',
+        ejecutar: () => {
+          construirPuestosEntrega(definicion, materialAguayo);
+          construirObstaculos(definicion, texturaRoca);
+          construirBarrerasMoviles(definicion);
+          construirCrucesFerroviarios(definicion);
+          construirPeligrosEspeciales(definicion, texturaRoca);
+          construirTraficoVivo(definicion, materialAguayo, azar);
+        }
+      }
+    ];
+  }
+
+  function construirMapa(definicion, alProgreso = null) {
+    const pasos = crearPasosConstruccionMapa(definicion);
+    for (const paso of pasos) {
+      paso.ejecutar();
+      if (typeof alProgreso === 'function') {
+        alProgreso(paso.porcentaje, paso.etapa);
+      }
+    }
+  }
+
+  async function construirMapaProgresivo(definicion, alProgreso = null) {
+    const pasos = crearPasosConstruccionMapa(definicion);
+    const esperarFrame = () =>
+      typeof requestAnimationFrame === 'function'
+        ? new Promise(resolve => requestAnimationFrame(() => resolve()))
+        : Promise.resolve();
+    for (const paso of pasos) {
+      paso.ejecutar();
+      if (typeof alProgreso === 'function') {
+        alProgreso(paso.porcentaje, paso.etapa);
+      }
+      await esperarFrame();
+    }
+  }
+
+  function construirPuente(definicion, largoCanon, zCanon, materialAguayo) {
+    const tipo = definicion.puente.tipo;
+    const ancho = definicion.puente.ancho;
+
+    if (tipo === 'colgante') {
+      const texMadera = crearTexturaMadera(registrarRecurso);
+      const matMadera = registrarRecurso(
+        new THREE.MeshStandardMaterial({
+          map: texMadera || null,
+          color: texMadera ? 0xffffff : 0x9c6639,
+          roughness: 0.78
+        })
+      );
+      const matTorre = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.68 }));
+      const matCable = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.4 }));
+
+      const cubierta = new THREE.Mesh(
+        registrarRecurso(new THREE.BoxGeometry(ancho, 0.65, largoCanon + 2)),
+        matMadera
+      );
+      cubierta.position.set(0, -0.26, zCanon);
+      cubierta.castShadow = true;
+      cubierta.receiveShadow = true;
+      grupo.add(cubierta);
+
+      const geoBaranda = registrarRecurso(new THREE.BoxGeometry(0.24, 0.95, largoCanon + 1));
+      const geoTorre = registrarRecurso(new THREE.BoxGeometry(0.8, 9.2, 0.8));
+      const geoTravesano = registrarRecurso(new THREE.BoxGeometry(ancho + 1.4, 0.65, 0.65));
+      const geoPilar = registrarRecurso(new THREE.CylinderGeometry(0.75, 0.95, 14.5, 10));
+
+      for (const zTorre of [puenteActual.zInicio - 4, puenteActual.zFin + 4]) {
+        const travesano = new THREE.Mesh(geoTravesano, matTorre);
+        travesano.position.set(0, 8.2, zTorre);
+        travesano.castShadow = true;
+        grupo.add(travesano);
+      }
+
+      for (const lado of [-1, 1]) {
+        const xBorde = lado * (ancho * 0.5 - 0.15);
+        const baranda = new THREE.Mesh(geoBaranda, matTorre);
+        baranda.position.set(xBorde, 0.55, zCanon);
+        baranda.castShadow = true;
+        grupo.add(baranda);
+
+        for (const zTorre of [puenteActual.zInicio - 4, puenteActual.zFin + 4]) {
+          const torre = new THREE.Mesh(geoTorre, matTorre);
+          torre.position.set(xBorde, 4.4, zTorre);
+          torre.castShadow = true;
+          grupo.add(torre);
+
+          const pilar = new THREE.Mesh(geoPilar, matTorre);
+          pilar.position.set(xBorde * 0.85, -7.2, zTorre);
+          grupo.add(pilar);
+        }
+
+        const puntosCable = [];
+        for (let i = 0; i <= 14; i++) {
+          const t = i / 14;
+          const z = puenteActual.zInicio - 4 + (puenteActual.zFin + 4 - (puenteActual.zInicio - 4)) * t;
+          const sag = Math.sin(t * Math.PI) * 4.4;
+          puntosCable.push(new THREE.Vector3(xBorde, 8.2 - sag, z));
+        }
+        const curva = new THREE.CatmullRomCurve3(puntosCable);
+        const cable = new THREE.Mesh(registrarRecurso(new THREE.TubeGeometry(curva, 24, 0.12, 6, false)), matCable);
+        grupo.add(cable);
+
+        for (let i = 2; i <= 12; i += 2) {
+          const pt = puntosCable[i];
+          const altoTensor = pt.y - 0.5;
+          const tensor = new THREE.Mesh(registrarRecurso(new THREE.CylinderGeometry(0.05, 0.05, altoTensor, 6)), matCable);
+          tensor.position.set(pt.x, 0.5 + altoTensor * 0.5, pt.z);
+          grupo.add(tensor);
+
+          const banderin = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(0.95, 0.65)), materialAguayo);
+          banderin.position.set(pt.x, pt.y - 0.55, pt.z);
+          banderin.rotation.y = Math.PI / 2;
+          grupo.add(banderin);
+          banderines.push({ mesh: banderin, baseRot: Math.PI / 2, fase: i * 0.7 + lado });
+        }
+      }
+      return;
+    }
+
+    if (tipo === 'metalico') {
+      const texMetal = crearTexturaMetal(registrarRecurso);
+      const matCubierta = registrarRecurso(
+        new THREE.MeshStandardMaterial({
+          map: texMetal || null,
+          color: texMetal ? 0xffffff : 0x64748b,
+          roughness: 0.42,
+          metalness: 0.62
+        })
+      );
+      const matAcero = registrarRecurso(
+        new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45, metalness: 0.55 })
+      );
+      const matPilar = registrarRecurso(
+        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.6, metalness: 0.4 })
+      );
+
+      const cubierta = new THREE.Mesh(
+        registrarRecurso(new THREE.BoxGeometry(ancho, 0.65, largoCanon + 2)),
+        matCubierta
+      );
+      cubierta.position.set(0, -0.26, zCanon);
+      cubierta.castShadow = true;
+      cubierta.receiveShadow = true;
+      grupo.add(cubierta);
+
+      const tramos = 6;
+      const paso = largoCanon / tramos;
+      const geoVigaVert = registrarRecurso(new THREE.BoxGeometry(0.32, 4.6, 0.32));
+      const geoVigaSup = registrarRecurso(new THREE.BoxGeometry(0.32, 0.32, largoCanon));
+      const geoCruz = registrarRecurso(new THREE.BoxGeometry(ancho + 0.4, 0.28, 0.28));
+
+      for (const lado of [-1, 1]) {
+        const xBorde = lado * (ancho * 0.5 - 0.1);
+        const vigaSuperior = new THREE.Mesh(geoVigaSup, matAcero);
+        vigaSuperior.position.set(xBorde, 4.6, zCanon);
+        grupo.add(vigaSuperior);
+
+        const baranda = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(0.22, 0.9, largoCanon)), matAcero);
+        baranda.position.set(xBorde, 0.55, zCanon);
+        grupo.add(baranda);
+
+        for (let i = 0; i <= tramos; i++) {
+          const z = puenteActual.zInicio - i * paso;
+          const viga = new THREE.Mesh(geoVigaVert, matAcero);
+          viga.position.set(xBorde, 2.3, z);
+          viga.castShadow = true;
+          grupo.add(viga);
+
+          if (i % 2 === 1) {
+            const pilar = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(1.4, 14.4, 1.4)), matPilar);
+            pilar.position.set(xBorde * 0.82, -7.2, z);
+            grupo.add(pilar);
+          }
+        }
+      }
+
+      for (let i = 0; i <= tramos; i++) {
+        const z = puenteActual.zInicio - i * paso;
+        const travesano = new THREE.Mesh(geoCruz, matAcero);
+        travesano.position.set(0, 4.65, z);
+        grupo.add(travesano);
+      }
+      return;
+    }
+
+    const texPiedra = crearTexturaPiedraPuente(registrarRecurso);
+    const matPiedra = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        map: texPiedra || null,
+        color: texPiedra ? 0xffffff : 0x6b5f52,
+        roughness: 0.88
+      })
+    );
+    const matFarol = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 1.8,
+        roughness: 0.2
+      })
+    );
+
+    const cubierta = new THREE.Mesh(
+      registrarRecurso(new THREE.BoxGeometry(ancho, 0.8, largoCanon + 2)),
+      matPiedra
+    );
+    cubierta.position.set(0, -0.34, zCanon);
+    cubierta.castShadow = true;
+    cubierta.receiveShadow = true;
+    grupo.add(cubierta);
+
+    for (const lado of [-1, 1]) {
+      const xBorde = lado * (ancho * 0.5 - 0.2);
+      const parapeto = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(0.45, 1.05, largoCanon + 1)), matPiedra);
+      parapeto.position.set(xBorde, 0.58, zCanon);
+      parapeto.castShadow = true;
+      grupo.add(parapeto);
+
+      for (const dz of [-12, 0, 12]) {
+        const pilar = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(2.0, 14.5, 2.2)), matPiedra);
+        pilar.position.set(xBorde * 0.78, -7.2, zCanon + dz);
+        grupo.add(pilar);
+
+        const farol = new THREE.Mesh(registrarRecurso(new THREE.SphereGeometry(0.32, 10, 10)), matFarol);
+        farol.position.set(xBorde, 1.55, zCanon + dz);
+        grupo.add(farol);
+      }
+    }
+  }
+
+  function construirMontanas(definicion, texturaRoca, azar) {
+    const texturaNieve = crearTexturaNieve(registrarRecurso);
+    const matNieve = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        map: texturaNieve || null,
+        color: texturaNieve ? 0xffffff : 0xf8fafc,
+        roughness: 0.78
+      })
+    );
+    const materialesMont = definicion.rocaColores.map(hex =>
+      registrarRecurso(
+        new THREE.MeshStandardMaterial({
+          map: texturaRoca || null,
+          color: hex,
+          roughness: 0.9
+        })
+      )
+    );
+
+    const geoBase = registrarRecurso(new THREE.CylinderGeometry(0.68, 1.0, 0.45, 9));
+    const geoMedio = registrarRecurso(new THREE.CylinderGeometry(0.38, 0.72, 0.38, 9));
+    const geoCumbre = registrarRecurso(new THREE.SphereGeometry(0.42, 10, 8));
+
+    function agregarMontanaEscalonada(x, z, radio, alto, conCumbreNevada) {
+      const mont = new THREE.Group();
+      const mat = materialesMont[Math.floor(azar() * materialesMont.length)];
+
+      const nivel1 = new THREE.Mesh(geoBase, mat);
+      nivel1.scale.set(radio, alto, radio);
+      nivel1.position.y = alto * 0.22;
+      mont.add(nivel1);
+
+      const nivel2 = new THREE.Mesh(geoMedio, mat);
+      nivel2.scale.set(radio * 0.92, alto * 0.95, radio * 0.92);
+      nivel2.position.y = alto * 0.56;
+      mont.add(nivel2);
+
+      const cumbre = new THREE.Mesh(geoCumbre, conCumbreNevada ? matNieve : mat);
+      cumbre.scale.set(radio * 0.88, alto * 0.42, radio * 0.88);
+      cumbre.position.y = alto * 0.78;
+      mont.add(cumbre);
+
+      mont.position.set(x, 0, z);
+      mont.rotation.y = azar() * Math.PI * 2;
+      grupo.add(mont);
+    }
+
+    for (const lado of [-1, 1]) {
+      for (let i = 0; i < 32; i++) {
+        const z = 34 - azar() * 386;
+        if (z < puenteActual.zInicio + 24 && z > puenteActual.zFin - 24) {
+          continue;
+        }
+        const radio = 13 + azar() * 19;
+        const alto = 24 + azar() * 36;
+        const x = lado * (radio + 24 + azar() * 48);
+        const nevada = definicion.clima === 'atardecer' || alto > 38;
+        agregarMontanaEscalonada(x, z, radio, alto, nevada);
+      }
+    }
+
+    for (let i = 0; i < 8; i++) {
+      const x = -140 + i * 40 + (azar() - 0.5) * 18;
+      agregarMontanaEscalonada(x, -382, 26 + azar() * 12, 48 + azar() * 24, true);
+    }
+  }
+
+  function construirArboles(definicion, azar) {
+    if (definicion.tipoVegetacion === 'ninguno') {
+      return;
+    }
+    const esPalmera = definicion.tipoVegetacion === 'palmera';
+    const esTropical = definicion.tipoVegetacion === 'tropical';
+    const matTronco = registrarRecurso(
+      new THREE.MeshStandardMaterial({ color: esPalmera ? 0x9a6b3f : 0x6b4423, roughness: 0.92 })
+    );
+    const matCopas = definicion.arbolColores.map(hex =>
+      registrarRecurso(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.8 }))
+    );
+    const matNieveCopa = definicion.arbolNevado
+      ? registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.75 }))
+      : null;
+
+    const geoTronco = registrarRecurso(new THREE.CylinderGeometry(esPalmera ? 0.18 : 0.26, 0.38, esPalmera ? 5.2 : 2.3, 8));
+    const geoEsfera = registrarRecurso(new THREE.SphereGeometry(1.35, 10, 8));
+    const geoCapsula = registrarRecurso(new THREE.CapsuleGeometry(0.95, 1.35, 6, 10));
+    const geoHojaPalma = esPalmera ? registrarRecurso(new THREE.BoxGeometry(0.55, 0.12, 2.6)) : null;
+
+    const cantidadPorLado = esTropical ? 44 : 28;
+    for (const lado of [-1, 1]) {
+      for (let i = 0; i < cantidadPorLado; i++) {
+        const z = 22 - azar() * 344;
+        if (z < puenteActual.zInicio + 9 && z > puenteActual.zFin - 9) {
+          continue;
+        }
+        const cx = calcularCentroCarreteraMapa(definicion, z);
+        const distanciaMin = esTropical ? 11.8 : 15.5;
+        const x = cx + lado * (distanciaMin + azar() * 24);
+        const escala = (esTropical ? 1.05 : 0.85) + azar() * 0.7;
+        const arbol = new THREE.Group();
+
+        const tronco = new THREE.Mesh(geoTronco, matTronco);
+        tronco.position.y = esPalmera ? 2.6 : 1.15;
+        if (esPalmera) {
+          tronco.rotation.z = -lado * (0.08 + azar() * 0.14);
+        }
+        tronco.castShadow = true;
+        arbol.add(tronco);
+
+        const matCopa = matCopas[Math.floor(azar() * matCopas.length)];
+        if (esPalmera && geoHojaPalma) {
+          for (let h = 0; h < 6; h++) {
+            const hoja = new THREE.Mesh(geoHojaPalma, matCopa);
+            const ang = (h / 6) * Math.PI * 2;
+            hoja.position.set(Math.cos(ang) * 1.1, 5.1, Math.sin(ang) * 1.1);
+            hoja.rotation.y = -ang + Math.PI * 0.5;
+            hoja.rotation.x = 0.35;
+            hoja.castShadow = true;
+            arbol.add(hoja);
+          }
+        } else if (i % 2 === 0) {
+          const copaA = new THREE.Mesh(geoEsfera, matCopa);
+          copaA.position.set(0, 3.0, 0);
+          copaA.scale.set(esTropical ? 1.45 : 1.15, 0.95, esTropical ? 1.45 : 1.15);
+          copaA.castShadow = true;
+          arbol.add(copaA);
+
+          const copaB = new THREE.Mesh(geoEsfera, matCopas[(i + 1) % matCopas.length]);
+          copaB.position.set(0.6, 3.65, 0.3);
+          copaB.scale.set(0.78, 0.75, 0.78);
+          copaB.castShadow = true;
+          arbol.add(copaB);
+
+          const copaC = new THREE.Mesh(geoEsfera, matCopa);
+          copaC.position.set(-0.55, 3.5, -0.35);
+          copaC.scale.set(0.72, 0.7, 0.72);
+          arbol.add(copaC);
+        } else {
+          const copaCap = new THREE.Mesh(geoCapsula, matCopa);
+          copaCap.position.y = 3.55;
+          copaCap.castShadow = true;
+          arbol.add(copaCap);
+        }
+
+        if (matNieveCopa) {
+          const gorroNieve = new THREE.Mesh(geoEsfera, matNieveCopa);
+          gorroNieve.position.set(0, 4.45, 0);
+          gorroNieve.scale.set(0.68, 0.36, 0.68);
+          arbol.add(gorroNieve);
+        }
+
+        arbol.scale.setScalar(escala);
+        arbol.position.set(x, 0, z);
+        grupo.add(arbol);
+      }
+    }
+  }
+
+  function construirLlamas(definicion, materialAguayo, azar) {
+    const tonosLana = [0xfef3c7, 0xfde68a, 0xd6b08c, 0xf8fafc];
+    const materialesBase = {
+      geoCuerpo: registrarRecurso(new THREE.CapsuleGeometry(0.36, 0.66, 6, 10)),
+      geoManta: registrarRecurso(new THREE.BoxGeometry(0.58, 0.36, 0.78)),
+      geoCuello: registrarRecurso(new THREE.CylinderGeometry(0.14, 0.2, 0.85, 8)),
+      geoCabeza: registrarRecurso(new THREE.SphereGeometry(0.24, 10, 8)),
+      geoHocico: registrarRecurso(new THREE.BoxGeometry(0.26, 0.16, 0.2)),
+      geoOreja: registrarRecurso(new THREE.ConeGeometry(0.06, 0.24, 6)),
+      geoOjo: registrarRecurso(new THREE.SphereGeometry(0.04, 6, 6)),
+      geoPata: registrarRecurso(new THREE.CylinderGeometry(0.08, 0.07, 0.72, 6)),
+      geoCola: registrarRecurso(new THREE.SphereGeometry(0.14, 6, 6)),
+      hocico: registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x9a7b64, roughness: 0.85 })),
+      ojo: registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.2 })),
+      aguayo: materialAguayo
+    };
+    const materialesLana = tonosLana.map(hex =>
+      registrarRecurso(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.9 }))
+    );
+
+    const ubicacionesZ = [-22, -52, -96, -180, -238, -278];
+    ubicacionesZ.forEach((z, idx) => {
+      const lado = idx % 2 === 0 ? -1 : 1;
+      const cx = calcularCentroCarreteraMapa(definicion, z);
+      const x = cx + lado * (12.8 + azar() * 3.5);
+      const rotY = lado > 0 ? Math.PI * 0.85 : Math.PI * 0.15;
+      const llamaObj = crearLlamaToyBox(
+        { ...materialesBase, lana: materialesLana[idx % materialesLana.length] },
+        0.95 + azar() * 0.22,
+        rotY
+      );
+      llamaObj.grupo.position.set(x, 0, z);
+      grupo.add(llamaObj.grupo);
+      llamas.push({ ...llamaObj, fase: idx * 1.1 });
+    });
+  }
+
+  function construirNubes(definicion, azar) {
+    const matNube = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        color: definicion.nubeColor,
+        roughness: 0.92,
+        transparent: true,
+        opacity: definicion.nubeOpacidad
+      })
+    );
+    const geoEsfera = registrarRecurso(new THREE.SphereGeometry(1, 12, 10));
+
+    for (let i = 0; i < 16; i++) {
+      const nube = new THREE.Group();
+      const bolitas = 4 + (i % 3);
+      for (let j = 0; j < bolitas; j++) {
+        const radio = 2.8 + azar() * 2.6;
+        const esfera = new THREE.Mesh(geoEsfera, matNube);
+        esfera.scale.set(radio * 1.25, radio * 0.72, radio);
+        esfera.position.set((j - (bolitas - 1) * 0.5) * 3.6, (azar() - 0.5) * 1.2, (azar() - 0.5) * 2.2);
+        nube.add(esfera);
+      }
+      nube.position.set(-165 + azar() * 330, 44 + azar() * 22, 24 - azar() * 380);
+      grupo.add(nube);
+      nubes.push({ grupo: nube, velocidad: (1.1 + azar() * 1.4) * definicion.velocidadViento });
+    }
+  }
+
+  function construirFarolesNocturnos(definicion) {
+    const matPoste = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65, metalness: 0.4 }));
+    const matVidrio = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        color: 0xfef3c7,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 2.2,
+        roughness: 0.2
+      })
+    );
+    const geoPoste = registrarRecurso(new THREE.CylinderGeometry(0.11, 0.16, 5.4, 8));
+    const geoBrazo = registrarRecurso(new THREE.BoxGeometry(1.1, 0.14, 0.14));
+    const geoLinterna = registrarRecurso(new THREE.CylinderGeometry(0.28, 0.22, 0.58, 6));
+
+    let lado = 1;
+    let contadorLuces = 0;
+    for (let z = -18; z > -LARGO_CARRETERA; z -= 26) {
+      if (z <= puenteActual.zInicio + 2 && z >= puenteActual.zFin - 2) {
+        continue;
+      }
+      const cx = calcularCentroCarreteraMapa(definicion, z);
+      const x = cx + lado * (ANCHO_CARRETERA * 0.5 + 1.15);
+
+      const poste = new THREE.Mesh(geoPoste, matPoste);
+      poste.position.set(x, 2.7, z);
+      grupo.add(poste);
+
+      const brazo = new THREE.Mesh(geoBrazo, matPoste);
+      brazo.position.set(x - lado * 0.5, 5.25, z);
+      grupo.add(brazo);
+
+      const linterna = new THREE.Mesh(geoLinterna, matVidrio);
+      linterna.position.set(x - lado * 0.95, 4.95, z);
+      grupo.add(linterna);
+
+      if (contadorLuces < 8 && contadorLuces % 2 === 0) {
+        const luz = new THREE.PointLight(0xffcb77, 85, 42, 1.8);
+        luz.position.set(x - lado * 0.95, 4.8, z);
+        grupo.add(luz);
+      }
+      contadorLuces += 1;
+      lado = -lado;
+    }
+  }
+
+  function construirPuestosEntrega(definicion, materialAguayo) {
+    const puestosMapa = construirPuestosDeMapa(definicion);
+    const matPosteArco = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 }));
+    const matCabina = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.78 }));
+    const matTechoCabina = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.65 }));
+    const matVentana = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        color: 0xfde68a,
+        emissive: 0xf59e0b,
+        emissiveIntensity: definicion.conFaroles ? 1.4 : 0.35,
+        roughness: 0.3
+      })
+    );
+    const matBahia = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 }));
+
+    puestosMapa.forEach((datos, indice) => {
+      const cx = calcularCentroCarreteraMapa(definicion, datos.z);
+
+      const accesoAncho = Math.abs(datos.x - cx) + datos.radio * 0.6;
+      const acceso = new THREE.Mesh(
+        registrarRecurso(new THREE.PlaneGeometry(accesoAncho, datos.radio * 2.2)),
+        matBahia
+      );
+      acceso.rotation.x = -Math.PI / 2;
+      acceso.position.set((cx + datos.x) * 0.5, 0.045, datos.z);
+      acceso.receiveShadow = true;
+      grupo.add(acceso);
+
+      const materialBase = registrarRecurso(
+        new THREE.MeshStandardMaterial({
+          color: COLOR_PENDIENTE,
+          emissive: COLOR_PENDIENTE,
+          emissiveIntensity: 0.38,
+          roughness: 0.45
+        })
+      );
+      const base = new THREE.Mesh(registrarRecurso(new THREE.CircleGeometry(datos.radio, 32)), materialBase);
+      base.rotation.x = -Math.PI / 2;
+      base.position.set(datos.x, 0.12, datos.z);
+      base.receiveShadow = true;
+      grupo.add(base);
+
+      const materialAnillo = registrarRecurso(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          emissive: COLOR_PENDIENTE,
+          emissiveIntensity: 0.9,
+          roughness: 0.3
+        })
+      );
+      const anillo = new THREE.Mesh(
+        registrarRecurso(new THREE.RingGeometry(datos.radio - 0.45, datos.radio, 36)),
+        materialAnillo
+      );
+      anillo.rotation.x = -Math.PI / 2;
+      anillo.position.set(datos.x, 0.17, datos.z);
+      grupo.add(anillo);
+
+      const materialFaro = registrarRecurso(
+        new THREE.MeshBasicMaterial({
+          color: COLOR_PENDIENTE,
+          transparent: true,
+          opacity: 0.36,
+          depthWrite: false
+        })
+      );
+      const faro = new THREE.Mesh(
+        registrarRecurso(new THREE.CylinderGeometry(datos.radio * 0.26, datos.radio * 0.38, 13, 16, 1, true)),
+        materialFaro
+      );
+      faro.position.set(datos.x, 6.5, datos.z);
+      grupo.add(faro);
+
+      const arco = new THREE.Group();
+      arco.position.set(datos.x, 0, datos.z);
+      const geoPilarArco = registrarRecurso(new THREE.CylinderGeometry(0.22, 0.26, 6.4, 10));
+      for (const dz of [-datos.radio * 0.85, datos.radio * 0.85]) {
+        const pilar = new THREE.Mesh(geoPilarArco, matPosteArco);
+        pilar.position.set(0, 3.2, dz);
+        pilar.castShadow = true;
+        arco.add(pilar);
+      }
+      const viga = new THREE.Mesh(
+        registrarRecurso(new THREE.BoxGeometry(0.38, 0.42, datos.radio * 1.85)),
+        matPosteArco
+      );
+      viga.position.set(0, 6.3, 0);
+      viga.castShadow = true;
+      arco.add(viga);
+
+      for (let b = -3; b <= 3; b++) {
+        const banderin = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(0.9, 0.72)), materialAguayo);
+        banderin.position.set(0, 5.65 - Math.abs(b) * 0.06, b * 1.02);
+        banderin.rotation.y = Math.PI / 2;
+        arco.add(banderin);
+        banderines.push({ mesh: banderin, baseRot: Math.PI / 2, fase: indice * 2 + b * 0.5 });
+      }
+      grupo.add(arco);
+
+      const xCabina = datos.x + datos.lado * (datos.radio + 2.3);
+      const cabina = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(3.2, 2.5, 3.2)), matCabina);
+      cabina.position.set(xCabina, 1.25, datos.z);
+      cabina.castShadow = true;
+      cabina.receiveShadow = true;
+      grupo.add(cabina);
+
+      const ventana = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(0.12, 0.9, 1.2)), matVentana);
+      ventana.position.set(xCabina - datos.lado * 1.6, 1.4, datos.z);
+      grupo.add(ventana);
+
+      const techo = new THREE.Mesh(registrarRecurso(new THREE.ConeGeometry(2.8, 1.6, 4)), matTechoCabina);
+      techo.position.set(xCabina, 3.3, datos.z);
+      techo.rotation.y = Math.PI / 4;
+      techo.castShadow = true;
+      grupo.add(techo);
+
+      const cartel = crearCartelInteractivo(datos.nombre, registrarRecurso);
+      cartel.sprite.position.set(datos.x, 8.6, datos.z);
+      grupo.add(cartel.sprite);
+
+      const confeti = crearSistemaConfeti(datos.x, datos.z, registrarRecurso);
+      grupo.add(confeti.grupo);
+
+      puestos.push({
+        id: datos.id,
+        nombre: datos.nombre,
+        color: COLOR_PENDIENTE,
+        x: datos.x,
+        z: datos.z,
+        posicion: { x: datos.x, y: 0, z: datos.z },
+        radio: datos.radio,
+        materialBase,
+        materialAnillo,
+        materialFaro,
+        faro,
+        cartel,
+        confeti,
+        completado: false,
+        entregado: false
+      });
+    });
+  }
+
+  function construirObstaculos(definicion, texturaRoca) {
+    const texBarril = crearTexturaBarril(registrarRecurso);
+    const matRoca = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        map: texturaRoca || null,
+        color: texturaRoca ? 0xffffff : 0x78716c,
+        roughness: 0.88,
+        flatShading: true
+      })
+    );
+    const matBarril = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        map: texBarril || null,
+        color: texBarril ? 0xffffff : 0xea580c,
+        roughness: 0.55,
+        metalness: 0.18
+      })
+    );
+    const matTronco = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x78492a, roughness: 0.88 }));
+
+    const geoRoca = registrarRecurso(new THREE.DodecahedronGeometry(1.05, 0));
+    const geoBarril = registrarRecurso(new THREE.CylinderGeometry(0.49, 0.5, 1.18, 14));
+    const geoTronco = registrarRecurso(new THREE.CylinderGeometry(0.46, 0.48, 3.6, 12));
+
+    definicion.obstaculos.forEach((datos, indice) => {
+      const dims = DIMENSIONES_OBSTACULO[datos.tipo];
+      const cx = calcularCentroCarreteraMapa(definicion, datos.z);
+      const x = Number((cx + datos.offsetX).toFixed(2));
+      const z = datos.z;
+      const rotacionY = datos.rotacionY || 0;
+      const yBase = calcularAlturaRampaMapa(definicion, x, z).altura;
+
+      let mesh;
+      if (datos.tipo === 'roca') {
+        mesh = new THREE.Mesh(geoRoca, matRoca);
+        mesh.scale.set(1.02, 0.78, 1.02);
+        mesh.position.set(x, yBase + 0.72, z);
+        mesh.rotation.y = rotacionY + indice * 0.6;
+      } else if (datos.tipo === 'barril') {
+        mesh = new THREE.Mesh(geoBarril, matBarril);
+        mesh.position.set(x, yBase + 0.59, z);
+      } else {
+        mesh = new THREE.Mesh(geoTronco, matTronco);
+        mesh.rotation.z = Math.PI / 2;
+        mesh.rotation.y = rotacionY;
+        mesh.position.set(x, yBase + 0.48, z);
+      }
+
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      grupo.add(mesh);
+
+      const halfExtents = { x: dims.ancho * 0.5, y: dims.alto * 0.5, z: dims.largo * 0.5 };
+      obstaculos.push({
+        id: `${datos.tipo} #${indice + 1}`,
+        tipo: datos.tipo,
+        x,
+        z,
+        posicion: { x, y: yBase, z },
+        radio: dims.radio,
+        halfExtents,
+        rotacionY,
+        dinamico: false,
+        mesh,
+        caja: calcularCajaRotada(x, z, dims.ancho, dims.largo, dims.alto, rotacionY, yBase)
+      });
+    });
+  }
+
+  function construirBarrerasMoviles(definicion) {
+    if (!definicion.barrerasMoviles || definicion.barrerasMoviles.length === 0) {
+      return;
+    }
+    const texBarrera = crearTexturaBarril(registrarRecurso);
+    const matBarrera = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        map: texBarrera || null,
+        color: texBarrera ? 0xffffff : 0xef4444,
+        roughness: 0.48
+      })
+    );
+    const matMarco = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.4 }));
+    const matLuz = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 1.9,
+        roughness: 0.2
+      })
+    );
+
+    const dims = DIMENSIONES_OBSTACULO.barrera;
+    const geoCuerpo = registrarRecurso(new THREE.BoxGeometry(dims.ancho, dims.alto * 0.72, dims.largo));
+    const geoBaliza = registrarRecurso(new THREE.SphereGeometry(0.2, 8, 8));
+    const geoPoste = registrarRecurso(new THREE.BoxGeometry(0.35, 1.8, 0.35));
+
+    for (const cfg of definicion.barrerasMoviles) {
+      const cx = calcularCentroCarreteraMapa(definicion, cfg.z);
+      for (const lado of [-1, 1]) {
+        const poste = new THREE.Mesh(geoPoste, matMarco);
+        poste.position.set(cx + lado * (ANCHO_CARRETERA * 0.5 + 0.65), 0.9, cfg.z);
+        poste.castShadow = true;
+        grupo.add(poste);
+      }
+
+      const barreraGrupo = new THREE.Group();
+      const viga = new THREE.Mesh(geoCuerpo, matBarrera);
+      viga.position.y = 0.72;
+      viga.castShadow = true;
+      viga.receiveShadow = true;
+      barreraGrupo.add(viga);
+
+      const baliza = new THREE.Mesh(geoBaliza, matLuz);
+      baliza.position.y = 1.24;
+      barreraGrupo.add(baliza);
+
+      const xInicial = cx + Math.sin(cfg.fase) * cfg.amplitud;
+      barreraGrupo.position.set(xInicial, 0, cfg.z);
+      grupo.add(barreraGrupo);
+
+      const registro = {
+        id: cfg.id,
+        tipo: 'barrera',
+        x: xInicial,
+        z: cfg.z,
+        posicion: { x: xInicial, y: 0, z: cfg.z },
+        radio: dims.radio,
+        halfExtents: { x: dims.ancho * 0.5, y: dims.alto * 0.5, z: dims.largo * 0.5 },
+        rotacionY: 0,
+        dinamico: true,
+        mesh: barreraGrupo,
+        caja: crearCajaAABB(xInicial, cfg.z, dims.ancho, dims.largo, dims.alto, 0)
+      };
+      obstaculos.push(registro);
+      barrerasAnimadas.push({
+        obstaculo: registro,
+        baseX: cx,
+        amplitud: cfg.amplitud,
+        velocidad: cfg.velocidad,
+        fase: cfg.fase,
+        dims
+      });
+    }
+  }
+
+  function construirPropsBioma(definicion, materialAguayo, azar) {
+    if (definicion.conFeria) {
+      const matPoste = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 }));
+      const coloresToldo = [0xe11d48, 0xf59e0b, 0x0ea5e9, 0x10b981, 0x8b5cf6];
+      const geoPoste = registrarRecurso(new THREE.CylinderGeometry(0.1, 0.12, 2.8, 8));
+      const geoToldo = registrarRecurso(new THREE.ConeGeometry(2.3, 1.1, 4));
+      const geoMesa = registrarRecurso(new THREE.BoxGeometry(2.6, 0.9, 1.2));
+      for (const zFeria of [-38, -104, -182, -264]) {
+        const lado = zFeria % 4 === 0 ? 1 : -1;
+        const cx = calcularCentroCarreteraMapa(definicion, zFeria);
+        const fx = cx + lado * (ANCHO_CARRETERA * 0.5 + 4.4);
+        const feria = new THREE.Group();
+        const matToldo = registrarRecurso(
+          new THREE.MeshStandardMaterial({ color: coloresToldo[Math.abs(zFeria) % coloresToldo.length], roughness: 0.65 })
+        );
+        const toldo = new THREE.Mesh(geoToldo, matToldo);
+        toldo.position.y = 3.2;
+        toldo.rotation.y = Math.PI / 4;
+        toldo.castShadow = true;
+        feria.add(toldo);
+        const mesa = new THREE.Mesh(geoMesa, materialAguayo);
+        mesa.position.y = 0.5;
+        feria.add(mesa);
+        for (const px of [-1.1, 1.1]) {
+          for (const pz of [-1.1, 1.1]) {
+            const p = new THREE.Mesh(geoPoste, matPoste);
+            p.position.set(px, 1.4, pz);
+            feria.add(p);
+          }
+        }
+        feria.position.set(fx, 0, zFeria);
+        grupo.add(feria);
+      }
+    }
+
+    if (definicion.tramosCharcos && definicion.tramosCharcos.length > 0) {
+      const matCharco = registrarRecurso(
+        new THREE.MeshStandardMaterial({
+          color: 0x0ea5e9,
+          emissive: 0x0369a1,
+          emissiveIntensity: 0.25,
+          roughness: 0.06,
+          metalness: 0.45,
+          transparent: true,
+          opacity: 0.72
+        })
+      );
+      for (const tramo of definicion.tramosCharcos) {
+        const charco = new THREE.Mesh(
+          registrarRecurso(crearGeometriaCintaCarretera(definicion, ANCHO_CARRETERA - 0.6, tramo.zInicio, tramo.zFin, 18, 0.088, false)),
+          matCharco
+        );
+        charco.receiveShadow = true;
+        grupo.add(charco);
+      }
+    }
+
+    if (definicion.tramosBarro && definicion.tramosBarro.length > 0) {
+      const matBarro = registrarRecurso(
+        new THREE.MeshStandardMaterial({ color: 0x4b321c, roughness: 0.96, metalness: 0.05 })
+      );
+      for (const tramo of definicion.tramosBarro) {
+        const largo = Math.abs(tramo.zInicio - tramo.zFin);
+        const zMid = (tramo.zInicio + tramo.zFin) * 0.5;
+        const cx = calcularCentroCarreteraMapa(definicion, zMid);
+        for (const lado of [-1, 1]) {
+          const franja = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(3.2, largo)), matBarro);
+          franja.rotation.x = -Math.PI / 2;
+          franja.position.set(cx + lado * (ANCHO_CARRETERA * 0.5 + 1.8), 0.04, zMid);
+          franja.receiveShadow = true;
+          grupo.add(franja);
+        }
+      }
+    }
+
+    if (definicion.tramosTunel && definicion.tramosTunel.length > 0) {
+      const matViga = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.88 }));
+      const matTechoCaverna = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x2b2430, roughness: 0.94, side: THREE.DoubleSide }));
+      const matCristal = registrarRecurso(
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x7c3aed, emissiveIntensity: 1.65, roughness: 0.22 })
+      );
+      const geoPilar = registrarRecurso(new THREE.BoxGeometry(0.48, 6.2, 0.48));
+      const geoTravesano = registrarRecurso(new THREE.BoxGeometry(ANCHO_CARRETERA + 4.8, 0.52, 0.52));
+      const geoCristal = registrarRecurso(new THREE.OctahedronGeometry(0.62, 0));
+
+      for (const tunel of definicion.tramosTunel) {
+        const largoTunel = Math.abs(tunel.zInicio - tunel.zFin);
+        const zMed = (tunel.zInicio + tunel.zFin) * 0.5;
+        const cxMed = calcularCentroCarreteraMapa(definicion, zMed);
+        const techo = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(ANCHO_CARRETERA + 8.5, 0.8, largoTunel)), matTechoCaverna);
+        techo.position.set(cxMed, 6.45, zMed);
+        grupo.add(techo);
+
+        for (let z = tunel.zInicio; z >= tunel.zFin; z -= 11) {
+          const cx = calcularCentroCarreteraMapa(definicion, z);
+          for (const lado of [-1, 1]) {
+            const pilar = new THREE.Mesh(geoPilar, matViga);
+            pilar.position.set(cx + lado * (ANCHO_CARRETERA * 0.5 + 1.9), 3.1, z);
+            grupo.add(pilar);
+
+            const cristal = new THREE.Mesh(geoCristal, matCristal);
+            cristal.position.set(cx + lado * (ANCHO_CARRETERA * 0.5 + 3.0), 1.4 + (Math.abs(z) % 3) * 0.7, z - 4);
+            cristal.scale.set(0.85, 1.5, 0.85);
+            grupo.add(cristal);
+          }
+          const vigaSup = new THREE.Mesh(geoTravesano, matViga);
+          vigaSup.position.set(cx, 6.05, z);
+          grupo.add(vigaSup);
+        }
+      }
+    }
+
+    if (definicion.conAntorchas) {
+      const matSoporte = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.85 }));
+      const matLlama = registrarRecurso(
+        new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf97316, emissiveIntensity: 2.5, roughness: 0.2 })
+      );
+      const geoPalo = registrarRecurso(new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6));
+      const geoLlama = registrarRecurso(new THREE.ConeGeometry(0.24, 0.55, 6));
+      let lucesAntorcha = 0;
+      for (let z = -18; z > -LARGO_CARRETERA; z -= 24) {
+        if (z <= puenteActual.zInicio + 2 && z >= puenteActual.zFin - 2) {
+          continue;
+        }
+        const cx = calcularCentroCarreteraMapa(definicion, z);
+        const lado = lucesAntorcha % 2 === 0 ? 1 : -1;
+        const ax = cx + lado * (ANCHO_CARRETERA * 0.5 + 1.45);
+        const palo = new THREE.Mesh(geoPalo, matSoporte);
+        palo.position.set(ax, 1.5, z);
+        grupo.add(palo);
+        const llama = new THREE.Mesh(geoLlama, matLlama);
+        llama.position.set(ax, 2.55, z);
+        grupo.add(llama);
+        if (lucesAntorcha < 8) {
+          const luz = new THREE.PointLight(0xff7b29, 65, 34, 1.7);
+          luz.position.set(ax, 2.75, z);
+          grupo.add(luz);
+        }
+        lucesAntorcha += 1;
+      }
+    }
+
+    if (definicion.conGuirnaldas) {
+      const matPoste = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 }));
+      const geoPoste = registrarRecurso(new THREE.CylinderGeometry(0.14, 0.18, 6.2, 8));
+      const geoBanderin = registrarRecurso(new THREE.PlaneGeometry(0.92, 0.72));
+      const coloresFiesta = [0xff006e, 0xffbe0b, 0x3a86ff, 0x8338ec, 0x06d6a0];
+      const matsFiesta = coloresFiesta.map(c =>
+        registrarRecurso(new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.25, side: THREE.DoubleSide }))
+      );
+      for (let z = -26; z > -LARGO_CARRETERA + 16; z -= 34) {
+        if (z <= puenteActual.zInicio + 4 && z >= puenteActual.zFin - 4) {
+          continue;
+        }
+        const cx = calcularCentroCarreteraMapa(definicion, z);
+        for (const lado of [-1, 1]) {
+          const poste = new THREE.Mesh(geoPoste, matPoste);
+          poste.position.set(cx + lado * (ANCHO_CARRETERA * 0.5 + 1.6), 3.1, z);
+          grupo.add(poste);
+        }
+        const arcoAguayo = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(ANCHO_CARRETERA + 3.4, 0.52, 0.32)), materialAguayo);
+        arcoAguayo.position.set(cx, 6.1, z);
+        grupo.add(arcoAguayo);
+        for (let b = -4; b <= 4; b++) {
+          const banderin = new THREE.Mesh(geoBanderin, matsFiesta[Math.abs(b + Math.floor(Math.abs(z))) % matsFiesta.length]);
+          banderin.position.set(cx + b * 1.12, 5.45 - Math.abs(b) * 0.08, z);
+          grupo.add(banderin);
+          banderines.push({ mesh: banderin, baseRot: 0, fase: z * 0.15 + b * 0.4 });
+        }
+      }
+    }
+
+    if (definicion.conLava) {
+      const matLava = registrarRecurso(
+        new THREE.MeshStandardMaterial({
+          color: 0xf97316,
+          emissive: 0xea580c,
+          emissiveIntensity: 2.0,
+          roughness: 0.22
+        })
+      );
+      for (let i = 0; i < 14; i++) {
+        const zLava = -20 - i * 21;
+        if (zLava <= puenteActual.zInicio + 4 && zLava >= puenteActual.zFin - 4) {
+          continue;
+        }
+        const lado = i % 2 === 0 ? 1 : -1;
+        const cx = calcularCentroCarreteraMapa(definicion, zLava);
+        const grieta = new THREE.Mesh(
+          registrarRecurso(new THREE.PlaneGeometry(2.6 + azar() * 2.4, 9 + azar() * 7)),
+          matLava
+        );
+        grieta.rotation.x = -Math.PI / 2;
+        grieta.rotation.z = (azar() - 0.5) * 0.65;
+        grieta.position.set(cx + lado * (ANCHO_CARRETERA * 0.5 + 4.8 + azar() * 5), 0.05, zLava);
+        grupo.add(grieta);
+        grietasLavaAnimadas.push(matLava);
+      }
+    }
+  }
+
+  function construirClima3D(definicion, azar) {
+    const tipo = definicion.tipoClimaParticulas || 'ninguno';
+    if (tipo === 'ninguno') {
+      return;
+    }
+    const cantidad = tipo === 'lluvia' ? 90 : tipo === 'viento' ? 56 : 70;
+    let geo;
+    let mat;
+    if (tipo === 'lluvia') {
+      geo = registrarRecurso(new THREE.BoxGeometry(0.05, 1.35, 0.05));
+      mat = registrarRecurso(new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.68 }));
+    } else if (tipo === 'nieve') {
+      geo = registrarRecurso(new THREE.SphereGeometry(0.14, 6, 6));
+      mat = registrarRecurso(new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.9 }));
+    } else if (tipo === 'viento') {
+      geo = registrarRecurso(new THREE.BoxGeometry(3.4, 0.07, 0.07));
+      mat = registrarRecurso(new THREE.MeshBasicMaterial({ color: 0xffe4c4, transparent: true, opacity: 0.62 }));
+    } else if (tipo === 'ceniza') {
+      geo = registrarRecurso(new THREE.SphereGeometry(0.13, 6, 6));
+      mat = registrarRecurso(new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.88 }));
+    } else {
+      geo = registrarRecurso(new THREE.SphereGeometry(0.15, 6, 6));
+      mat = registrarRecurso(new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.55 }));
+    }
+
+    for (let i = 0; i < cantidad; i++) {
+      const mesh = new THREE.Mesh(geo, mat);
+      const px = (azar() - 0.5) * 46;
+      const py = 0.8 + azar() * 18;
+      const pz = 10 - azar() * 120;
+      mesh.position.set(px, py, pz);
+      grupo.add(mesh);
+      particulasClima.push({
+        mesh,
+        tipo,
+        offsetX: px,
+        offsetY: py,
+        offsetZ: (azar() - 0.5) * 90,
+        velocidad: 0.75 + azar() * 0.7,
+        fase: azar() * Math.PI * 2
+      });
+    }
+  }
+
+  function construirUnCruceFerroviario(cfg, cx) {
+    const matRiel = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.7 }));
+    const matDurmiente = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 }));
+    const matPoste = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 }));
+    const matBarrera = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 }));
+    const matLuzA = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.2 }));
+    const matLuzB = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.2 }));
+
+    for (const dz of [-1.15, 1.15]) {
+      const riel = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(120, 0.16, 0.18)), matRiel);
+      riel.position.set(cx, 0.11, cfg.z + dz);
+      grupo.add(riel);
+    }
+    const geoDurmiente = registrarRecurso(new THREE.BoxGeometry(0.42, 0.1, 3.1));
+    for (let dx = -44; dx <= 44; dx += 2.6) {
+      const durmiente = new THREE.Mesh(geoDurmiente, matDurmiente);
+      durmiente.position.set(cx + dx, 0.07, cfg.z);
+      grupo.add(durmiente);
+    }
+
+    const brazosBarrera = [];
+    const geoBrazo = registrarRecurso(new THREE.BoxGeometry(7.2, 0.2, 0.22));
+    for (const ladoZ of [-1, 1]) {
+      const zSemaforo = cfg.z + ladoZ * 3.8;
+      const poste = new THREE.Mesh(registrarRecurso(new THREE.CylinderGeometry(0.14, 0.18, 4.2, 8)), matPoste);
+      poste.position.set(cx - ladoZ * (ANCHO_CARRETERA * 0.5 + 1.1), 2.1, zSemaforo);
+      grupo.add(poste);
+
+      const luzA = new THREE.Mesh(registrarRecurso(new THREE.SphereGeometry(0.24, 8, 8)), matLuzA);
+      luzA.position.set(poste.position.x - 0.28, 3.55, zSemaforo);
+      grupo.add(luzA);
+      const luzB = new THREE.Mesh(registrarRecurso(new THREE.SphereGeometry(0.24, 8, 8)), matLuzB);
+      luzB.position.set(poste.position.x + 0.28, 3.55, zSemaforo);
+      grupo.add(luzB);
+
+      const pivote = new THREE.Group();
+      pivote.position.set(cx - ANCHO_CARRETERA * 0.5 - 0.8, 1.1, zSemaforo);
+      const brazo = new THREE.Mesh(geoBrazo, matBarrera);
+      brazo.position.x = 3.6;
+      brazo.castShadow = true;
+      pivote.add(brazo);
+      grupo.add(pivote);
+      brazosBarrera.push(pivote);
+    }
+
+    const trenObj = crearTrenAndino3D(registrarRecurso);
+    const sentido = cfg.sentido >= 0 ? 1 : -1;
+    const xInicialTren = cx - sentido * 52;
+    trenObj.grupo.position.set(xInicialTren, 0, cfg.z);
+    if (sentido < 0) {
+      trenObj.grupo.rotation.y = Math.PI;
+    }
+    grupo.add(trenObj.grupo);
+
+    const dimsTren = DIMENSIONES_OBSTACULO.tren;
+    const obsTren = {
+      id: cfg.id,
+      tipo: 'tren',
+      categoria: 'tren',
+      esTren: true,
+      x: xInicialTren,
+      z: cfg.z,
+      posicion: { x: xInicialTren, y: 0, z: cfg.z },
+      radio: dimsTren.radio,
+      halfExtents: { x: dimsTren.ancho * 0.5, y: dimsTren.alto * 0.5, z: dimsTren.largo * 0.5 },
+      rotacionY: 0,
+      dinamico: true,
+      mesh: trenObj.grupo,
+      caja: crearCajaAABB(xInicialTren, cfg.z, dimsTren.ancho, dimsTren.largo, dimsTren.alto, 0)
+    };
+    obstaculos.push(obsTren);
+
+    const dimsBarrera = DIMENSIONES_OBSTACULO['barrera-ferroviaria'];
+    const obsBarrera = {
+      id: `${cfg.id}-barrera`,
+      tipo: 'barrera-ferroviaria',
+      categoria: 'barrera-ferroviaria',
+      x: cx,
+      z: cfg.z + 3.8,
+      posicion: { x: cx, y: 8, z: cfg.z + 3.8 },
+      radio: dimsBarrera.radio,
+      halfExtents: { x: dimsBarrera.ancho * 0.5, y: dimsBarrera.alto * 0.5, z: dimsBarrera.largo * 0.5 },
+      rotacionY: 0,
+      dinamico: true,
+      activa: false,
+      caja: crearCajaAABB(cx, cfg.z + 3.8, dimsBarrera.ancho, dimsBarrera.largo, dimsBarrera.alto, 8)
+    };
+    obstaculos.push(obsBarrera);
+
+    crucesFerroviariosActivos.push({
+      id: cfg.id,
+      z: cfg.z,
+      baseX: cx,
+      periodo: cfg.periodo || 12,
+      fase: cfg.fase || 0,
+      velocidad: cfg.velocidad || 26,
+      sentido,
+      brazosBarrera,
+      matLuzA,
+      matLuzB,
+      trenObj,
+      obsTren,
+      obsBarrera,
+      alertaActiva: false,
+      barreraAbajo: false,
+      trenEnVia: false
+    });
+  }
+
+  function construirCrucesFerroviarios(definicion) {
+    if (!definicion.crucesTren || definicion.crucesTren.length === 0) {
+      return;
+    }
+    for (const cfg of definicion.crucesTren) {
+      const cx = calcularCentroCarreteraMapa(definicion, cfg.z);
+      construirUnCruceFerroviario(cfg, cx);
+    }
+  }
+
+  function construirPeligrosEspeciales(definicion, texturaRoca) {
+    if (!definicion.peligrosEspeciales || definicion.peligrosEspeciales.length === 0) {
+      return;
+    }
+    const matNieve = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72 }));
+    const matVagoneta = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.55 }));
+    const matMineral = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.6 }));
+    const matVolcan = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        map: texturaRoca || null,
+        color: 0x7c2d12,
+        emissive: 0xf97316,
+        emissiveIntensity: 1.5,
+        roughness: 0.65
+      })
+    );
+    const matRocaDesp = registrarRecurso(
+      new THREE.MeshStandardMaterial({ map: texturaRoca || null, color: 0x8c6244, roughness: 0.88, flatShading: true })
+    );
+    const matAlerta = registrarRecurso(
+      new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+    );
+
+    for (const cfg of definicion.peligrosEspeciales) {
+      const cx = calcularCentroCarreteraMapa(definicion, cfg.z);
+      const dims = DIMENSIONES_OBSTACULO[cfg.tipo] || DIMENSIONES_OBSTACULO.roca;
+      let mesh;
+      let anilloAlerta = null;
+      const xBase = cx + (cfg.offsetX || 0);
+
+      if (cfg.tipo === 'bola-nieve') {
+        mesh = new THREE.Mesh(registrarRecurso(new THREE.SphereGeometry(1.12, 12, 10)), matNieve);
+        mesh.position.set(xBase, 1.12, cfg.z);
+        mesh.castShadow = true;
+      } else if (cfg.tipo === 'vagoneta') {
+        const vag = new THREE.Group();
+        const caja = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(1.75, 0.95, 1.35)), matVagoneta);
+        caja.position.y = 0.68;
+        caja.castShadow = true;
+        vag.add(caja);
+        const carga = new THREE.Mesh(registrarRecurso(new THREE.DodecahedronGeometry(0.55, 0)), matMineral);
+        carga.position.y = 1.15;
+        vag.add(carga);
+        const riel = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(15, 0.1, 1.4)), matVagoneta);
+        riel.position.set(cx, 0.05, cfg.z);
+        grupo.add(riel);
+        vag.position.set(xBase, 0, cfg.z);
+        mesh = vag;
+      } else {
+        const esVolcan = cfg.tipo === 'roca-volcanica';
+        mesh = new THREE.Mesh(registrarRecurso(new THREE.DodecahedronGeometry(1.05, 0)), esVolcan ? matVolcan : matRocaDesp);
+        mesh.position.set(xBase, 16, cfg.z);
+        mesh.castShadow = true;
+        anilloAlerta = new THREE.Mesh(registrarRecurso(new THREE.RingGeometry(1.1, 1.75, 24)), matAlerta);
+        anilloAlerta.rotation.x = -Math.PI / 2;
+        anilloAlerta.position.set(xBase, 0.14, cfg.z);
+        grupo.add(anilloAlerta);
+      }
+
+      grupo.add(mesh);
+      const obs = {
+        id: cfg.id,
+        tipo: cfg.tipo,
+        x: xBase,
+        z: cfg.z,
+        posicion: { x: xBase, y: 0, z: cfg.z },
+        radio: dims.radio,
+        halfExtents: { x: dims.ancho * 0.5, y: dims.alto * 0.5, z: dims.largo * 0.5 },
+        rotacionY: 0,
+        dinamico: true,
+        mesh,
+        caja: crearCajaAABB(xBase, cfg.z, dims.ancho, dims.largo, dims.alto, 0)
+      };
+      obstaculos.push(obs);
+      peligrosEspecialesActivos.push({
+        cfg,
+        baseX: cx,
+        xBase,
+        dims,
+        obs,
+        mesh,
+        anilloAlerta
+      });
+    }
+  }
+
+  function agregarActorTraficoVivo(cfg, cx, materialAguayo) {
+    const dims = DIMENSIONES_OBSTACULO[cfg.tipo] || DIMENSIONES_OBSTACULO.llama;
+    let modelo;
+    if (cfg.tipo === 'llama') {
+      const matLlama = {
+        geoCuerpo: registrarRecurso(new THREE.CapsuleGeometry(0.36, 0.66, 6, 10)),
+        geoManta: registrarRecurso(new THREE.BoxGeometry(0.58, 0.36, 0.78)),
+        geoCuello: registrarRecurso(new THREE.CylinderGeometry(0.14, 0.2, 0.85, 8)),
+        geoCabeza: registrarRecurso(new THREE.SphereGeometry(0.24, 10, 8)),
+        geoHocico: registrarRecurso(new THREE.BoxGeometry(0.26, 0.16, 0.2)),
+        geoOreja: registrarRecurso(new THREE.ConeGeometry(0.06, 0.24, 6)),
+        geoOjo: registrarRecurso(new THREE.SphereGeometry(0.04, 6, 6)),
+        geoPata: registrarRecurso(new THREE.CylinderGeometry(0.08, 0.07, 0.72, 6)),
+        geoCola: registrarRecurso(new THREE.SphereGeometry(0.14, 6, 6)),
+        lana: registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.9 })),
+        hocico: registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x9a7b64, roughness: 0.85 })),
+        ojo: registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.2 })),
+        aguayo: materialAguayo
+      };
+      modelo = crearLlamaToyBox(matLlama, 0.96, 0);
+    } else if (cfg.tipo === 'perro') {
+      modelo = crearPerroToyBox(registrarRecurso, 0x92400e);
+    } else if (cfg.tipo === 'peaton') {
+      const coloresPoncho = [0xe11d48, 0x2563eb, 0x9333ea, 0x16a34a, 0xf97316];
+      const idxColor = Math.abs(Math.floor(cfg.z)) % coloresPoncho.length;
+      modelo = crearPeatonToyBox(registrarRecurso, coloresPoncho[idxColor], 0xf59e0b);
+    } else {
+      modelo = crearVehiculoTrafico3D(cfg.tipo, registrarRecurso);
+    }
+
+    const xInicial =
+      cfg.categoria === 'vehiculo'
+        ? cx + (cfg.carril || 1.8)
+        : cx + Math.sin(cfg.fase || 0) * (cfg.amplitud || 4.2);
+    modelo.grupo.position.set(xInicial, 0, cfg.z);
+    grupo.add(modelo.grupo);
+
+    const esFaunaPeaton = cfg.categoria === 'fauna' || cfg.categoria === 'peaton';
+    const obs = {
+      id: cfg.id,
+      tipo: cfg.tipo,
+      categoria: cfg.categoria,
+      esTraficoVivo: true,
+      esFaunaPeaton,
+      x: xInicial,
+      z: cfg.z,
+      posicion: { x: xInicial, y: 0, z: cfg.z },
+      radio: dims.radio,
+      halfExtents: { x: dims.ancho * 0.5, y: dims.alto * 0.5, z: dims.largo * 0.5 },
+      rotacionY: 0,
+      dinamico: true,
+      mesh: modelo.grupo,
+      caja: crearCajaAABB(xInicial, cfg.z, dims.ancho, dims.largo, dims.alto, 0)
+    };
+    obstaculos.push(obs);
+
+    traficoVivoActores.push({
+      id: cfg.id,
+      tipo: cfg.tipo,
+      categoria: cfg.categoria,
+      esFaunaPeaton,
+      modo: cfg.modo || (cfg.categoria === 'vehiculo' ? 'carril' : 'cruce'),
+      baseX: cx,
+      x: xInicial,
+      y: 0,
+      z: cfg.z,
+      carril: cfg.carril || 1.8,
+      sentido: cfg.sentido || -1,
+      zMin: typeof cfg.zMin === 'number' ? cfg.zMin : cfg.z - 45,
+      zMax: typeof cfg.zMax === 'number' ? cfg.zMax : cfg.z + 45,
+      amplitud: cfg.amplitud || 4.4,
+      velocidad: cfg.velocidad || 2.0,
+      fase: cfg.fase || 0,
+      dims,
+      modelo,
+      obs,
+      reaccionEstado: 'normal',
+      reaccionTiempo: 0,
+      reaccionDuracion: 0,
+      reaccionObjetivoX: xInicial,
+      reaccionInicioX: xInicial,
+      vecesReaccionado: 0
+    });
+  }
+
+  function construirTraficoVivo(definicion, materialAguayo) {
+    if (!definicion.traficoVivo || definicion.traficoVivo.length === 0) {
+      return;
+    }
+    for (const cfg of definicion.traficoVivo) {
+      const cx = calcularCentroCarreteraMapa(definicion, cfg.z);
+      agregarActorTraficoVivo(cfg, cx, materialAguayo);
+    }
+  }
+
+  function calcularCentroSegmentoInfinito(segmento, z) {
+    if (!segmento || segmento.tienePuente) {
+      return 0;
+    }
+    const t = limitar((segmento.zInicio - z) / LARGO_SEGMENTO_INFINITO, 0, 1);
+    const env = Math.pow(Math.sin(t * Math.PI), 2);
+    return env * segmento.amplitudCurva * Math.sin(t * Math.PI * segmento.frecuenciaCurva + segmento.faseCurva);
+  }
+
+  function calcularAlturaRampaSegmentoInfinito(segmento, x, z) {
+    if (!segmento || !segmento.rampa) {
+      return { altura: 0, enRampa: false };
+    }
+    const cx = calcularCentroSegmentoInfinito(segmento, z);
+    if (Math.abs(x - cx) > ANCHO_CARRETERA * 0.5 + 0.6) {
+      return { altura: 0, enRampa: false };
+    }
+    const r = segmento.rampa;
+    const zIni = r.zCentro + r.largo * 0.5;
+    const zFin = r.zCentro - r.largo * 0.5;
+    if (z <= zIni && z >= zFin) {
+      const u = limitar((zIni - z) / r.largo, 0, 1);
+      const altura = u <= 0.72
+        ? r.alto * (0.5 - 0.5 * Math.cos((u / 0.72) * Math.PI))
+        : r.alto * Math.cos(((u - 0.72) / 0.28) * Math.PI * 0.5);
+      return { altura, enRampa: true };
+    }
+    return { altura: 0, enRampa: false };
+  }
+
+  function construirSegmentoInfinito3D(segmento) {
+    if (!segmento || segmentosInfinitosRenderizados.has(segmento.indice)) {
+      return false;
+    }
+    segmentosInfinitosRenderizados.add(segmento.indice);
+    const bioma = resolverDefinicionMapa(segmento.biomaId);
+    const texturaTerreno = crearTexturaTerreno(bioma.terreno, registrarRecurso);
+    const matSuelo = registrarRecurso(
+      new THREE.MeshStandardMaterial({ map: texturaTerreno || null, color: texturaTerreno ? 0xffffff : bioma.terreno.base, roughness: 0.92 })
+    );
+    const texturaAsfalto = crearTexturaAsfalto(bioma.asfalto, registrarRecurso);
+    const matAsfalto = registrarRecurso(
+      new THREE.MeshStandardMaterial({ map: texturaAsfalto || null, color: texturaAsfalto ? 0xffffff : bioma.asfalto.base, roughness: 0.84 })
+    );
+    const matAguayo = registrarRecurso(
+      new THREE.MeshStandardMaterial({ map: crearTexturaAguayo(registrarRecurso) || null, color: 0xffffff, roughness: 0.72, side: THREE.DoubleSide })
+    );
+
+    const zMid = (segmento.zInicio + segmento.zFin) * 0.5;
+    if (!segmento.tienePuente) {
+      const sueloSeg = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(420, LARGO_SEGMENTO_INFINITO)), matSuelo);
+      sueloSeg.rotation.x = -Math.PI / 2;
+      sueloSeg.position.set(0, 0, zMid);
+      sueloSeg.receiveShadow = true;
+      grupo.add(sueloSeg);
+    } else {
+      const p = segmento.puente;
+      const sueloA = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(420, Math.abs(segmento.zInicio - p.zInicio))), matSuelo);
+      sueloA.rotation.x = -Math.PI / 2;
+      sueloA.position.set(0, 0, (segmento.zInicio + p.zInicio) * 0.5);
+      grupo.add(sueloA);
+      const sueloB = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(420, Math.abs(p.zFin - segmento.zFin))), matSuelo);
+      sueloB.rotation.x = -Math.PI / 2;
+      sueloB.position.set(0, 0, (p.zFin + segmento.zFin) * 0.5);
+      grupo.add(sueloB);
+      const cubierta = new THREE.Mesh(
+        registrarRecurso(new THREE.BoxGeometry(p.ancho, 0.7, Math.abs(p.zInicio - p.zFin) + 2)),
+        registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x9c6639, roughness: 0.75 }))
+      );
+      cubierta.position.set(0, -0.28, (p.zInicio + p.zFin) * 0.5);
+      cubierta.receiveShadow = true;
+      grupo.add(cubierta);
+    }
+
+    const pasos = 28;
+    const posiciones = [];
+    const uvs = [];
+    const indices = [];
+    const mitad = ANCHO_CARRETERA * 0.5;
+    for (let i = 0; i <= pasos; i++) {
+      const t = i / pasos;
+      const z = segmento.zInicio + (segmento.zFin - segmento.zInicio) * t;
+      const cx = calcularCentroSegmentoInfinito(segmento, z);
+      const y = calcularAlturaRampaSegmentoInfinito(segmento, cx, z).altura + 0.06;
+      posiciones.push(cx - mitad, y, z, cx + mitad, y, z);
+      uvs.push(0, t * 11, 1, t * 11);
+      if (i < pasos) {
+        const b = i * 2;
+        indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+    }
+    const geoCinta = registrarRecurso(new THREE.BufferGeometry());
+    geoCinta.setAttribute('position', new THREE.Float32BufferAttribute(posiciones, 3));
+    geoCinta.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geoCinta.setIndex(indices);
+    geoCinta.computeVertexNormals();
+    const cintaMesh = new THREE.Mesh(geoCinta, matAsfalto);
+    cintaMesh.receiveShadow = true;
+    grupo.add(cintaMesh);
+
+    if (segmento.tieneTunel && segmento.tunel) {
+      const matTecho = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x2b2430, roughness: 0.92 }));
+      const largoT = Math.abs(segmento.tunel.zInicio - segmento.tunel.zFin);
+      const techo = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(ANCHO_CARRETERA + 8, 0.75, largoT)), matTecho);
+      techo.position.set(0, 6.4, (segmento.tunel.zInicio + segmento.tunel.zFin) * 0.5);
+      grupo.add(techo);
+    }
+
+    if (segmento.tieneCruceTren && segmento.cruceTren) {
+      const cxTren = calcularCentroSegmentoInfinito(segmento, segmento.cruceTren.z);
+      construirUnCruceFerroviario(segmento.cruceTren, cxTren);
+    }
+
+    const datosPuesto = segmento.puesto;
+    const matBaseP = registrarRecurso(new THREE.MeshStandardMaterial({ color: COLOR_PENDIENTE, emissive: COLOR_PENDIENTE, emissiveIntensity: 0.38, roughness: 0.45 }));
+    const matAnilloP = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: COLOR_PENDIENTE, emissiveIntensity: 0.9, roughness: 0.3 }));
+    const matFaroP = registrarRecurso(new THREE.MeshBasicMaterial({ color: COLOR_PENDIENTE, transparent: true, opacity: 0.36, depthWrite: false }));
+    const baseP = new THREE.Mesh(registrarRecurso(new THREE.CircleGeometry(datosPuesto.radio, 28)), matBaseP);
+    baseP.rotation.x = -Math.PI / 2;
+    baseP.position.set(datosPuesto.x, 0.12, datosPuesto.z);
+    grupo.add(baseP);
+    const anilloP = new THREE.Mesh(registrarRecurso(new THREE.RingGeometry(datosPuesto.radio - 0.45, datosPuesto.radio, 32)), matAnilloP);
+    anilloP.rotation.x = -Math.PI / 2;
+    anilloP.position.set(datosPuesto.x, 0.17, datosPuesto.z);
+    grupo.add(anilloP);
+    const faroP = new THREE.Mesh(registrarRecurso(new THREE.CylinderGeometry(datosPuesto.radio * 0.26, datosPuesto.radio * 0.38, 13, 14, 1, true)), matFaroP);
+    faroP.position.set(datosPuesto.x, 6.5, datosPuesto.z);
+    grupo.add(faroP);
+    const cartelP = crearCartelInteractivo(datosPuesto.nombre, registrarRecurso);
+    cartelP.sprite.position.set(datosPuesto.x, 8.2, datosPuesto.z);
+    grupo.add(cartelP.sprite);
+    const confetiP = crearSistemaConfeti(datosPuesto.x, datosPuesto.z, registrarRecurso);
+    grupo.add(confetiP.grupo);
+    puestos.push({
+      id: datosPuesto.id,
+      nombre: datosPuesto.nombre,
+      color: COLOR_PENDIENTE,
+      x: datosPuesto.x,
+      z: datosPuesto.z,
+      posicion: { x: datosPuesto.x, y: 0, z: datosPuesto.z },
+      radio: datosPuesto.radio,
+      materialBase: matBaseP,
+      materialAnillo: matAnilloP,
+      materialFaro: matFaroP,
+      faro: faroP,
+      cartel: cartelP,
+      confeti: confetiP,
+      completado: false,
+      entregado: false
+    });
+
+    const matRoca = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.88, flatShading: true }));
+    const matBarril = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.55 }));
+    const matTronco = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x78492a, roughness: 0.88 }));
+    const geoRoca = registrarRecurso(new THREE.DodecahedronGeometry(1.05, 0));
+    const geoBarril = registrarRecurso(new THREE.CylinderGeometry(0.49, 0.5, 1.18, 12));
+    const geoTronco = registrarRecurso(new THREE.CylinderGeometry(0.46, 0.48, 3.6, 10));
+
+    for (const obsDatos of segmento.obstaculos) {
+      const dims = DIMENSIONES_OBSTACULO[obsDatos.tipo] || DIMENSIONES_OBSTACULO.roca;
+      const cxObs = calcularCentroSegmentoInfinito(segmento, obsDatos.z);
+      const xObs = Number((cxObs + obsDatos.offsetX).toFixed(2));
+      const yObs = calcularAlturaRampaSegmentoInfinito(segmento, xObs, obsDatos.z).altura;
+      let mesh;
+      if (obsDatos.tipo === 'barril') {
+        mesh = new THREE.Mesh(geoBarril, matBarril);
+        mesh.position.set(xObs, yObs + 0.59, obsDatos.z);
+      } else if (obsDatos.tipo === 'tronco') {
+        mesh = new THREE.Mesh(geoTronco, matTronco);
+        mesh.rotation.z = Math.PI / 2;
+        mesh.rotation.y = obsDatos.rotacionY || 0;
+        mesh.position.set(xObs, yObs + 0.48, obsDatos.z);
+      } else {
+        mesh = new THREE.Mesh(geoRoca, matRoca);
+        mesh.scale.set(1.02, 0.78, 1.02);
+        mesh.position.set(xObs, yObs + 0.72, obsDatos.z);
+      }
+      mesh.castShadow = true;
+      grupo.add(mesh);
+      obstaculos.push({
+        id: obsDatos.id,
+        tipo: obsDatos.tipo,
+        x: xObs,
+        z: obsDatos.z,
+        posicion: { x: xObs, y: yObs, z: obsDatos.z },
+        radio: dims.radio,
+        halfExtents: { x: dims.ancho * 0.5, y: dims.alto * 0.5, z: dims.largo * 0.5 },
+        rotacionY: obsDatos.rotacionY || 0,
+        dinamico: false,
+        mesh,
+        caja: calcularCajaRotada(xObs, obsDatos.z, dims.ancho, dims.largo, dims.alto, obsDatos.rotacionY || 0, yObs)
+      });
+    }
+
+    for (const cfgTrafico of segmento.traficoVivo) {
+      const cxT = calcularCentroSegmentoInfinito(segmento, cfgTrafico.z);
+      agregarActorTraficoVivo(cfgTrafico, cxT, matAguayo);
+    }
+
+    return true;
+  }
+
+  function iniciarTurnoInfinitoInstancia(semilla = 1337, opciones = {}) {
+    limpiarEscenarioActual();
+    modoEscenario = 'infinito';
+    cinematicaEstado.activa = false;
+    generadorInfinito = crearGeneradorTurnoInfinito(semilla, opciones);
+    const iniciales = generadorInfinito.asegurarSegmentosHasta(0, 3);
+    const primerBioma = resolverDefinicionMapa(iniciales[0]?.biomaId || DEFINICIONES_MAPAS[0].id);
+    mapaActual = primerBioma;
+    const azar = crearAzar(generadorInfinito.obtenerSemilla());
+
+    if (scene) {
+      scene.background = new THREE.Color(primerBioma.fondoColor);
+      scene.fog = new THREE.FogExp2(primerBioma.nieblaColor, primerBioma.nieblaDensidad);
+    }
+    const luzHemi = new THREE.HemisphereLight(primerBioma.luces.hemiCielo, primerBioma.luces.hemiTierra, primerBioma.luces.hemiIntensidad);
+    grupo.add(luzHemi);
+    const sol = new THREE.DirectionalLight(primerBioma.luces.solColor, primerBioma.luces.solIntensidad);
+    sol.position.set(...primerBioma.luces.solPos);
+    grupo.add(sol);
+
+    construirNubes(primerBioma, azar);
+    construirClima3D(primerBioma, azar);
+
+    for (const seg of iniciales) {
+      construirSegmentoInfinito3D(seg);
+    }
+    return generadorInfinito.obtenerEstado();
+  }
+
+  function actualizarTurnoInfinitoInstancia(posicionJugador = null) {
+    if (modoEscenario !== 'infinito' || !generadorInfinito) {
+      return null;
+    }
+    const zJugador = posicionJugador && typeof posicionJugador.z === 'number' ? posicionJugador.z : 0;
+    const nuevos = generadorInfinito.asegurarSegmentosHasta(zJugador, 3);
+    for (const seg of nuevos) {
+      construirSegmentoInfinito3D(seg);
+    }
+    const segActual = generadorInfinito.obtenerSegmentoEnZ(zJugador);
+    if (segActual && segActual.biomaId !== mapaActual.id) {
+      mapaActual = resolverDefinicionMapa(segActual.biomaId);
+      if (scene) {
+        scene.background = new THREE.Color(mapaActual.fondoColor);
+        scene.fog = new THREE.FogExp2(mapaActual.nieblaColor, mapaActual.nieblaDensidad);
+      }
+    }
+    return generadorInfinito.obtenerEstado();
+  }
+
+  function aplicarBocinaInstancia(origen = null, radio = RADIO_BOCINA_BASE) {
+    const ox = origen && typeof origen.x === 'number' ? origen.x : 0;
+    const oy = origen && typeof origen.y === 'number' ? origen.y : 0.9;
+    const oz = origen && typeof origen.z === 'number' ? origen.z : 0;
+    const radioEfectivo = typeof radio === 'number' && Number.isFinite(radio) && radio > 0 ? radio : RADIO_BOCINA_BASE;
+
+    const matOnda = registrarRecurso(
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    const meshOnda = new THREE.Mesh(registrarRecurso(new THREE.RingGeometry(0.65, 1.0, 28)), matOnda);
+    meshOnda.rotation.x = -Math.PI / 2;
+    meshOnda.position.set(ox, oy + 0.55, oz);
+    grupo.add(meshOnda);
+    ondasBocinaActivas.push({
+      mesh: meshOnda,
+      material: matOnda,
+      edad: 0,
+      duracion: 0.55,
+      radioMax: radioEfectivo
+    });
+
+    const detalles = [];
+    for (const actor of traficoVivoActores) {
+      const dist = Math.hypot(actor.x - ox, actor.z - oz);
+      if (dist > radioEfectivo) {
+        continue;
+      }
+      const ladoEscape = actor.x >= actor.baseX ? 1 : -1;
+      actor.reaccionInicioX = actor.x;
+      actor.reaccionTiempo = 0;
+      actor.vecesReaccionado += 1;
+
+      if (actor.categoria === 'peaton') {
+        actor.reaccionEstado = 'saltando-acera';
+        actor.reaccionDuracion = 1.6;
+        actor.reaccionObjetivoX = actor.baseX + ladoEscape * (ANCHO_CARRETERA * 0.5 + 2.5);
+      } else if (actor.categoria === 'fauna') {
+        actor.reaccionEstado = 'asustado';
+        actor.reaccionDuracion = 2.4;
+        actor.reaccionObjetivoX = actor.baseX + ladoEscape * (ANCHO_CARRETERA * 0.5 + 4.4);
+      } else if (actor.tipo === 'auto-lento') {
+        actor.reaccionEstado = 'orillado';
+        actor.reaccionDuracion = 3.2;
+        actor.reaccionObjetivoX = actor.baseX + ladoEscape * (ANCHO_CARRETERA * 0.5 + 0.45);
+      } else {
+        continue;
+      }
+      detalles.push({
+        id: actor.id,
+        tipo: actor.tipo,
+        categoria: actor.categoria,
+        reaccion: actor.reaccionEstado,
+        distancia: Number(dist.toFixed(2))
+      });
+    }
+
+    return {
+      afectados: detalles.length,
+      detalles,
+      radio: radioEfectivo,
+      origen: { x: ox, y: oy, z: oz }
+    };
+  }
+
+  function construirHubCasa(nivel = 1, opciones = {}) {
+    limpiarEscenarioActual();
+    const nivelSeguro = limitar(Math.round(Number(nivel) || 1), 1, 4);
+    nivelCasaHub = nivelSeguro;
+    const esCinematica = Boolean(opciones.esCinematica);
+    modoEscenario = esCinematica ? 'cinematica' : 'hub';
+
+    const defBase = DEFINICIONES_MAPAS[0];
+    const azar = crearAzar(808 + nivelSeguro * 41);
+
+    if (scene) {
+      scene.background = new THREE.Color(esCinematica ? 0xee9b72 : 0x7bc7f0);
+      scene.fog = new THREE.FogExp2(esCinematica ? 0xf4b68c : 0x9ed8f5, 0.0042);
+    }
+
+    const paletaCielo = esCinematica
+      ? { cenit: '#2c3e78', medio: '#cf7474', horizonte: '#ffc278', sueloCielo: '#f3d1aa' }
+      : defBase.cielo;
+    const texturaCielo = crearTexturaCielo(paletaCielo, false, registrarRecurso);
+    const domoCielo = new THREE.Mesh(
+      registrarRecurso(new THREE.SphereGeometry(360, 24, 16)),
+      registrarRecurso(
+        new THREE.MeshBasicMaterial({
+          map: texturaCielo || null,
+          color: texturaCielo ? 0xffffff : 0x7bc7f0,
+          side: THREE.BackSide,
+          fog: false,
+          depthWrite: false
+        })
+      )
+    );
+    domoCielo.position.set(0, 18, 0);
+    grupo.add(domoCielo);
+
+    const luzHemi = new THREE.HemisphereLight(esCinematica ? 0xffd1a3 : 0xa5e2ff, 0x8c6239, 1.15);
+    grupo.add(luzHemi);
+
+    const sol = new THREE.DirectionalLight(esCinematica ? 0xffb870 : 0xfff1cc, 2.2);
+    sol.position.set(-48, 66, 44);
+    sol.castShadow = true;
+    sol.shadow.mapSize.set(2048, 2048);
+    sol.shadow.camera.near = 10;
+    sol.shadow.camera.far = 220;
+    sol.shadow.camera.left = -65;
+    sol.shadow.camera.right = 65;
+    sol.shadow.camera.top = 65;
+    sol.shadow.camera.bottom = -65;
+    grupo.add(sol);
+
+    const texturaTerreno = crearTexturaTerreno(defBase.terreno, registrarRecurso);
+    const matSuelo = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        map: texturaTerreno || null,
+        color: texturaTerreno ? 0xffffff : 0x6da34d,
+        roughness: 0.92
+      })
+    );
+    const suelo = new THREE.Mesh(registrarRecurso(new THREE.CircleGeometry(180, 48)), matSuelo);
+    suelo.rotation.x = -Math.PI / 2;
+    suelo.receiveShadow = true;
+    grupo.add(suelo);
+
+    const matCamino = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x8b7355, roughness: 0.95 }));
+    const camino = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(5.6, 52)), matCamino);
+    camino.rotation.x = -Math.PI / 2;
+    camino.position.set(3.2, 0.03, 18);
+    camino.receiveShadow = true;
+    grupo.add(camino);
+
+    const texturaRoca = crearTexturaRocaAndina(defBase.rocaColores, registrarRecurso);
+    const texturaNieve = crearTexturaNieve(registrarRecurso);
+    const matMont = registrarRecurso(new THREE.MeshStandardMaterial({ map: texturaRoca || null, color: 0x8d6e58, roughness: 0.9 }));
+    const matNieve = registrarRecurso(new THREE.MeshStandardMaterial({ map: texturaNieve || null, color: 0xf8fafc, roughness: 0.8 }));
+    const geoCono = registrarRecurso(new THREE.CylinderGeometry(0.4, 1.0, 1, 9));
+    const geoPico = registrarRecurso(new THREE.SphereGeometry(0.45, 10, 8));
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 2;
+      const dist = 78 + azar() * 36;
+      const radio = 14 + azar() * 14;
+      const alto = 22 + azar() * 24;
+      const m = new THREE.Group();
+      const cuerpo = new THREE.Mesh(geoCono, matMont);
+      cuerpo.scale.set(radio, alto, radio);
+      cuerpo.position.y = alto * 0.5;
+      m.add(cuerpo);
+      if (alto > 30) {
+        const pico = new THREE.Mesh(geoPico, matNieve);
+        pico.scale.set(radio * 0.45, alto * 0.28, radio * 0.45);
+        pico.position.y = alto * 0.95;
+        m.add(pico);
+      }
+      m.position.set(Math.cos(ang) * dist, 0, Math.sin(ang) * dist);
+      grupo.add(m);
+    }
+
+    construirNubes(defBase, azar);
+
+    const matTronco = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9 }));
+    const matCopa = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.82 }));
+    const geoTronco = registrarRecurso(new THREE.CylinderGeometry(0.22, 0.34, 2.2, 8));
+    const geoCopa = registrarRecurso(new THREE.SphereGeometry(1.3, 10, 8));
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2 + 0.15;
+      if (Math.sin(ang) > 0.72 && Math.abs(Math.cos(ang)) < 0.45) {
+        continue;
+      }
+      const dist = 19 + azar() * 16;
+      const arbol = new THREE.Group();
+      const tr = new THREE.Mesh(geoTronco, matTronco);
+      tr.position.y = 1.1;
+      tr.castShadow = true;
+      arbol.add(tr);
+      const cp = new THREE.Mesh(geoCopa, matCopa);
+      cp.position.y = 2.9;
+      cp.castShadow = true;
+      arbol.add(cp);
+      arbol.scale.setScalar(0.85 + azar() * 0.55);
+      arbol.position.set(Math.cos(ang) * dist, 0, Math.sin(ang) * dist);
+      grupo.add(arbol);
+    }
+
+    const matMadera = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x7c4a21, roughness: 0.85 }));
+    const matTeja = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.65 }));
+    const matVentanaLuz = registrarRecurso(
+      new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 0.95, roughness: 0.25 })
+    );
+    const matAguayo = registrarRecurso(
+      new THREE.MeshStandardMaterial({
+        map: crearTexturaAguayo(registrarRecurso) || null,
+        color: 0xffffff,
+        roughness: 0.7,
+        side: THREE.DoubleSide
+      })
+    );
+
+    let camionetaPrincipal = null;
+
+    if (nivelSeguro === 1) {
+      const texAdobe = crearTexturaAdobe(registrarRecurso);
+      const matAdobe = registrarRecurso(
+        new THREE.MeshStandardMaterial({ map: texAdobe || null, color: texAdobe ? 0xffffff : 0x9c7858, roughness: 0.92 })
+      );
+      const matCalamina = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x78503a, roughness: 0.68, metalness: 0.45 }));
+
+      const choza = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(5.6, 3.1, 4.6)), matAdobe);
+      choza.position.set(-2.2, 1.55, -2.5);
+      choza.castShadow = true;
+      choza.receiveShadow = true;
+      grupo.add(choza);
+
+      const techo = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(6.4, 0.22, 5.4)), matCalamina);
+      techo.position.set(-2.2, 3.32, -2.5);
+      techo.rotation.x = 0.14;
+      techo.castShadow = true;
+      grupo.add(techo);
+
+      const puerta = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(1.15, 2.05, 0.16)), matMadera);
+      puerta.position.set(-2.2, 1.02, -0.18);
+      grupo.add(puerta);
+
+      const ventana = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(0.95, 0.85, 0.14)), matVentanaLuz);
+      ventana.position.set(-0.35, 1.7, -0.18);
+      grupo.add(ventana);
+
+      const fogataGrupo = new THREE.Group();
+      fogataGrupo.position.set(-6.4, 0, 1.6);
+      const geoLeno = registrarRecurso(new THREE.CylinderGeometry(0.12, 0.14, 1.3, 8));
+      for (let i = 0; i < 4; i++) {
+        const leno = new THREE.Mesh(geoLeno, matMadera);
+        leno.position.y = 0.14;
+        leno.rotation.z = Math.PI / 2;
+        leno.rotation.y = (i / 4) * Math.PI;
+        fogataGrupo.add(leno);
+      }
+      const brasa = new THREE.Mesh(
+        registrarRecurso(new THREE.ConeGeometry(0.45, 0.9, 8)),
+        registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xff5500, emissiveIntensity: 2.2, roughness: 0.3 }))
+      );
+      brasa.position.y = 0.48;
+      fogataGrupo.add(brasa);
+      const luzFogata = new THREE.PointLight(0xff8c33, 28, 16, 1.8);
+      luzFogata.position.y = 1.1;
+      fogataGrupo.add(luzFogata);
+      grupo.add(fogataGrupo);
+
+      const matHumo = registrarRecurso(
+        new THREE.MeshStandardMaterial({ color: 0xd1d5db, transparent: true, opacity: 0.52, roughness: 1 })
+      );
+      const geoHumo = registrarRecurso(new THREE.SphereGeometry(0.32, 8, 8));
+      for (let i = 0; i < 8; i++) {
+        const nubeHumo = new THREE.Mesh(geoHumo, matHumo);
+        const fase = i / 8;
+        nubeHumo.position.set(-6.4, 0.9 + fase * 3.8, 1.6);
+        grupo.add(nubeHumo);
+        humoFogata.push({ mesh: nubeHumo, baseX: -6.4, baseZ: 1.6, fase });
+      }
+
+      camionetaPrincipal = crearVehiculoExhibicionHub('chatita', registrarRecurso);
+      camionetaPrincipal.grupo.position.set(3.4, 0, 2.2);
+      camionetaPrincipal.grupo.rotation.y = -0.18;
+      grupo.add(camionetaPrincipal.grupo);
+    } else if (nivelSeguro === 2) {
+      const texLadrillo = crearTexturaLadrillo(registrarRecurso);
+      const matLadrillo = registrarRecurso(
+        new THREE.MeshStandardMaterial({ map: texLadrillo || null, color: texLadrillo ? 0xffffff : 0xc45d3e, roughness: 0.8 })
+      );
+      const casa = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(7.6, 3.8, 5.8)), matLadrillo);
+      casa.position.set(-2.5, 1.9, -2.8);
+      casa.castShadow = true;
+      casa.receiveShadow = true;
+      grupo.add(casa);
+
+      const techo = new THREE.Mesh(registrarRecurso(new THREE.ConeGeometry(5.8, 2.1, 4)), matTeja);
+      techo.position.set(-2.5, 4.85, -2.8);
+      techo.rotation.y = Math.PI / 4;
+      techo.castShadow = true;
+      grupo.add(techo);
+
+      const puerta = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(1.3, 2.3, 0.16)), matMadera);
+      puerta.position.set(-2.5, 1.15, 0.12);
+      grupo.add(puerta);
+
+      for (const vx of [-4.8, -0.2]) {
+        const vent = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(1.2, 1.0, 0.14)), matVentanaLuz);
+        vent.position.set(vx, 2.1, 0.12);
+        grupo.add(vent);
+      }
+
+      const garajeTecho = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(4.8, 0.28, 6.2)), matMadera);
+      garajeTecho.position.set(4.1, 3.25, -2.2);
+      garajeTecho.castShadow = true;
+      grupo.add(garajeTecho);
+      const geoPosteG = registrarRecurso(new THREE.BoxGeometry(0.28, 3.25, 0.28));
+      for (const px of [1.9, 6.3]) {
+        for (const pz of [-5.0, 0.6]) {
+          const poste = new THREE.Mesh(geoPosteG, matMadera);
+          poste.position.set(px, 1.62, pz);
+          poste.castShadow = true;
+          grupo.add(poste);
+        }
+      }
+
+      camionetaPrincipal = crearVehiculoExhibicionHub('chatita', registrarRecurso);
+      camionetaPrincipal.grupo.position.set(4.1, 0, -2.0);
+      grupo.add(camionetaPrincipal.grupo);
+
+      const coloresFlor = [0xf43f5e, 0xfacc15, 0xa855f7, 0xf97316, 0x38bdf8];
+      const geoFlor = registrarRecurso(new THREE.SphereGeometry(0.22, 8, 8));
+      const geoTallo = registrarRecurso(new THREE.CylinderGeometry(0.04, 0.05, 0.45, 6));
+      const matTallo = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 }));
+      for (let i = 0; i < 18; i++) {
+        const fx = -7.2 + (i % 9) * 0.85;
+        const fz = 1.6 + Math.floor(i / 9) * 1.1;
+        const tallo = new THREE.Mesh(geoTallo, matTallo);
+        tallo.position.set(fx, 0.22, fz);
+        grupo.add(tallo);
+        const flor = new THREE.Mesh(
+          geoFlor,
+          registrarRecurso(new THREE.MeshStandardMaterial({ color: coloresFlor[i % coloresFlor.length], roughness: 0.5 }))
+        );
+        flor.position.set(fx, 0.52, fz);
+        grupo.add(flor);
+      }
+    } else if (nivelSeguro === 3) {
+      const texLadrillo = crearTexturaLadrillo(registrarRecurso);
+      const matPiso1 = registrarRecurso(
+        new THREE.MeshStandardMaterial({ map: texLadrillo || null, color: 0xfef3c7, roughness: 0.72 })
+      );
+      const matPiso2 = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xf5deb3, roughness: 0.72 }));
+
+      const piso1 = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(9.2, 3.6, 6.4)), matPiso1);
+      piso1.position.set(-2.6, 1.8, -3.2);
+      piso1.castShadow = true;
+      piso1.receiveShadow = true;
+      grupo.add(piso1);
+
+      const piso2 = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(8.8, 3.2, 6.0)), matPiso2);
+      piso2.position.set(-2.6, 5.2, -3.2);
+      piso2.castShadow = true;
+      grupo.add(piso2);
+
+      const balcon = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(6.6, 0.28, 1.7)), matMadera);
+      balcon.position.set(-2.6, 3.7, 0.65);
+      balcon.castShadow = true;
+      grupo.add(balcon);
+      const barandaBalcon = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(6.6, 0.9, 0.16)), matMadera);
+      barandaBalcon.position.set(-2.6, 4.25, 1.42);
+      grupo.add(barandaBalcon);
+
+      const techo = new THREE.Mesh(registrarRecurso(new THREE.ConeGeometry(7.2, 2.6, 4)), matTeja);
+      techo.position.set(-2.6, 8.05, -3.2);
+      techo.rotation.y = Math.PI / 4;
+      techo.castShadow = true;
+      grupo.add(techo);
+
+      for (const vx of [-5.2, -2.6, 0]) {
+        const ventSup = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(1.2, 1.15, 0.15)), matVentanaLuz);
+        ventSup.position.set(vx, 5.3, -0.15);
+        grupo.add(ventSup);
+      }
+
+      const taller = new THREE.Mesh(
+        registrarRecurso(new THREE.BoxGeometry(6.0, 3.8, 6.4)),
+        registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 }))
+      );
+      taller.position.set(5.4, 1.9, -3.2);
+      taller.castShadow = true;
+      grupo.add(taller);
+      const portonTaller = new THREE.Mesh(
+        registrarRecurso(new THREE.BoxGeometry(4.2, 2.8, 0.2)),
+        registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.35, roughness: 0.4 }))
+      );
+      portonTaller.position.set(5.4, 1.4, 0.05);
+      grupo.add(portonTaller);
+      const luzTaller = new THREE.PointLight(0xfde68a, 34, 20, 1.7);
+      luzTaller.position.set(5.4, 3.2, 1.8);
+      grupo.add(luzTaller);
+
+      camionetaPrincipal = crearVehiculoExhibicionHub('chatita', registrarRecurso);
+      camionetaPrincipal.grupo.position.set(5.4, 0, 3.4);
+      camionetaPrincipal.grupo.rotation.y = -0.25;
+      grupo.add(camionetaPrincipal.grupo);
+
+      const matMascota = {
+        geoCuerpo: registrarRecurso(new THREE.CapsuleGeometry(0.36, 0.66, 6, 10)),
+        geoManta: registrarRecurso(new THREE.BoxGeometry(0.58, 0.36, 0.78)),
+        geoCuello: registrarRecurso(new THREE.CylinderGeometry(0.14, 0.2, 0.85, 8)),
+        geoCabeza: registrarRecurso(new THREE.SphereGeometry(0.24, 10, 8)),
+        geoHocico: registrarRecurso(new THREE.BoxGeometry(0.26, 0.16, 0.2)),
+        geoOreja: registrarRecurso(new THREE.ConeGeometry(0.06, 0.24, 6)),
+        geoOjo: registrarRecurso(new THREE.SphereGeometry(0.04, 6, 6)),
+        geoPata: registrarRecurso(new THREE.CylinderGeometry(0.08, 0.07, 0.72, 6)),
+        geoCola: registrarRecurso(new THREE.SphereGeometry(0.14, 6, 6)),
+        lana: registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.9 })),
+        hocico: registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x9a7b64, roughness: 0.85 })),
+        ojo: registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.2 })),
+        aguayo: matAguayo
+      };
+      const llamaMascota = crearLlamaToyBox(matMascota, 0.92, 0);
+      llamaMascota.grupo.position.set(-4.5, 0, 5.2);
+      grupo.add(llamaMascota.grupo);
+      mascotaPatio = { ...llamaMascota, centroX: -3.2, centroZ: 5.5, radio: 3.1, angulo: 0 };
+    } else {
+      const matPiedraTerraza = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75 }));
+      const matMansion = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xfff8eb, roughness: 0.55 }));
+      const matDorado = registrarRecurso(new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.72, roughness: 0.25 }));
+      const matVidrioVitrina = registrarRecurso(
+        new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.35, roughness: 0.12, metalness: 0.2 })
+      );
+
+      const terraza = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(19, 1.4, 12)), matPiedraTerraza);
+      terraza.position.set(0, 0.7, -5.5);
+      terraza.receiveShadow = true;
+      terraza.castShadow = true;
+      grupo.add(terraza);
+
+      const cuerpoCentral = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(12.5, 6.8, 7.6)), matMansion);
+      cuerpoCentral.position.set(0, 4.8, -6.2);
+      cuerpoCentral.castShadow = true;
+      cuerpoCentral.receiveShadow = true;
+      grupo.add(cuerpoCentral);
+
+      for (const lado of [-1, 1]) {
+        const ala = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(4.6, 5.2, 6.2)), matMansion);
+        ala.position.set(lado * 7.4, 4.0, -5.6);
+        ala.castShadow = true;
+        grupo.add(ala);
+
+        const techoAla = new THREE.Mesh(registrarRecurso(new THREE.ConeGeometry(4.2, 2.0, 4)), matTeja);
+        techoAla.position.set(lado * 7.4, 7.6, -5.6);
+        techoAla.rotation.y = Math.PI / 4;
+        techoAla.castShadow = true;
+        grupo.add(techoAla);
+      }
+
+      const miradorBase = new THREE.Mesh(registrarRecurso(new THREE.CylinderGeometry(3.4, 3.6, 0.4, 16)), matDorado);
+      miradorBase.position.set(0, 8.4, -6.2);
+      grupo.add(miradorBase);
+      const miradorCupula = new THREE.Mesh(registrarRecurso(new THREE.ConeGeometry(3.8, 2.2, 8)), matTeja);
+      miradorCupula.position.set(0, 11.4, -6.2);
+      miradorCupula.castShadow = true;
+      grupo.add(miradorCupula);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const col = new THREE.Mesh(registrarRecurso(new THREE.CylinderGeometry(0.16, 0.18, 2.2, 8)), matMansion);
+        col.position.set(Math.cos(a) * 2.8, 9.5, -6.2 + Math.sin(a) * 2.8);
+        grupo.add(col);
+      }
+
+      const vitrina = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(4.6, 2.6, 2.0)), matVidrioVitrina);
+      vitrina.position.set(0, 2.7, -0.9);
+      grupo.add(vitrina);
+      const geoCopaTrofeo = registrarRecurso(new THREE.CylinderGeometry(0.32, 0.14, 0.65, 10));
+      for (let t = -1; t <= 1; t++) {
+        const trofeo = new THREE.Mesh(geoCopaTrofeo, matDorado);
+        trofeo.position.set(t * 1.25, 2.35, -0.9);
+        trofeo.castShadow = true;
+        grupo.add(trofeo);
+        trofeosGiratorios.push(trofeo);
+      }
+      const luzVitrina = new THREE.PointLight(0xfde047, 36, 18, 1.6);
+      luzVitrina.position.set(0, 4.4, -0.6);
+      grupo.add(luzVitrina);
+
+      const bandera = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(2.6, 1.3)), matAguayo);
+      bandera.position.set(1.3, 12.6, -6.2);
+      grupo.add(bandera);
+      banderines.push({ mesh: bandera, baseRot: 0, fase: 0.4 });
+
+      const flota = [
+        { tipo: 'chatita', x: -7.5, z: 4.5, rot: 0.25 },
+        { tipo: 'toro', x: -2.6, z: 5.4, rot: 0.1 },
+        { tipo: 'condor', x: 2.6, z: 5.4, rot: -0.1 },
+        { tipo: 'titan', x: 7.8, z: 4.4, rot: -0.25 }
+      ];
+      for (const item of flota) {
+        const veh = crearVehiculoExhibicionHub(item.tipo, registrarRecurso);
+        veh.grupo.position.set(item.x, 0, item.z);
+        veh.grupo.rotation.y = item.rot;
+        grupo.add(veh.grupo);
+        if (item.tipo === 'chatita') {
+          camionetaPrincipal = veh;
+        }
+      }
+    }
+
+    if (esCinematica) {
+      const texCartel = crearTexturaCartelSeBusca(registrarRecurso);
+      const cartel = new THREE.Mesh(
+        registrarRecurso(new THREE.PlaneGeometry(1.85, 1.15)),
+        registrarRecurso(
+          new THREE.MeshStandardMaterial({
+            map: texCartel || null,
+            color: 0xffffff,
+            roughness: 0.7,
+            side: THREE.DoubleSide
+          })
+        )
+      );
+      cartel.position.set(-14, 5.5, 8);
+      cartel.castShadow = true;
+      grupo.add(cartel);
+
+      const repartidor = crearRepartidorIntro(registrarRecurso);
+      repartidor.grupo.position.set(-2.2, 0, 0.5);
+      repartidor.grupo.visible = false;
+      grupo.add(repartidor.grupo);
+
+      actoresCinematica = {
+        cartel,
+        repartidor,
+        camioneta: camionetaPrincipal
+      };
+    }
+
+    return { modo: modoEscenario, nivelCasa: nivelCasaHub };
+  }
+
+  function cargarHubCasaInstancia(nivel = nivelCasaHub, opciones = {}) {
+    return construirHubCasa(nivel, opciones);
+  }
+
+  function establecerNivelCasaHubInstancia(nivel = 1) {
+    nivelCasaHub = limitar(Math.round(Number(nivel) || 1), 1, 4);
+    if (modoEscenario === 'hub') {
+      construirHubCasa(nivelCasaHub, { esCinematica: false });
+    }
+    return nivelCasaHub;
+  }
+
+  function actualizarCamaraHubInstancia(camara, dt = 1 / 60) {
+    if (!camara || !camara.position) {
+      return false;
+    }
+    const paso = limitar(typeof dt === 'number' && Number.isFinite(dt) && dt > 0 ? dt : 1 / 60, 0.001, 0.1);
+    orbitaHubAngulo += paso * 0.22;
+    const radio = nivelCasaHub >= 4 ? 23.5 : nivelCasaHub === 3 ? 18.5 : 15.5;
+    const altura = nivelCasaHub >= 4 ? 9.6 : nivelCasaHub === 3 ? 7.4 : 5.8;
+    const objetivoY = nivelCasaHub >= 4 ? 4.0 : nivelCasaHub === 3 ? 3.2 : 2.1;
+    const objetivoZ = nivelCasaHub >= 4 ? -1.5 : -0.8;
+
+    camara.position.x = Math.sin(orbitaHubAngulo) * radio;
+    camara.position.y = altura + Math.sin(orbitaHubAngulo * 0.7) * 0.7;
+    camara.position.z = objetivoZ + Math.cos(orbitaHubAngulo) * radio;
+    if (typeof camara.lookAt === 'function') {
+      camara.lookAt(0, objetivoY, objetivoZ);
+    }
+    return true;
+  }
+
+  function resolverActoCinematica(tiempo) {
+    for (const item of ACTOS_CINEMATICA_INTRO) {
+      if (tiempo >= item.inicio && tiempo < item.fin) {
+        return item;
+      }
+    }
+    return ACTOS_CINEMATICA_INTRO[ACTOS_CINEMATICA_INTRO.length - 1];
+  }
+
+  function iniciarCinematicaIntroInstancia(duracion = DURACION_CINEMATICA_INTRO) {
+    const durSegura = typeof duracion === 'number' && Number.isFinite(duracion) && duracion >= 5 ? duracion : DURACION_CINEMATICA_INTRO;
+    construirHubCasa(1, { esCinematica: true });
+    cinematicaEstado = {
+      activa: true,
+      tiempo: 0,
+      duracion: durSegura,
+      progreso: 0,
+      acto: 1,
+      subtitulo: ACTOS_CINEMATICA_INTRO[0].subtitulo,
+      terminada: false
+    };
+    return { ...cinematicaEstado };
+  }
+
+  function saltarCinematicaIntroInstancia() {
+    cinematicaEstado.activa = false;
+    cinematicaEstado.tiempo = cinematicaEstado.duracion;
+    cinematicaEstado.progreso = 1;
+    cinematicaEstado.acto = 4;
+    cinematicaEstado.terminada = true;
+    return { ...cinematicaEstado };
+  }
+
+  function actualizarCinematicaIntroInstancia(camara, dt = 1 / 60) {
+    if (!cinematicaEstado.activa) {
+      return { ...cinematicaEstado };
+    }
+    const paso = limitar(typeof dt === 'number' && Number.isFinite(dt) && dt > 0 ? dt : 1 / 60, 0.001, 0.1);
+    cinematicaEstado.tiempo = Math.min(cinematicaEstado.duracion, cinematicaEstado.tiempo + paso);
+    const tNormalizado = (cinematicaEstado.tiempo / cinematicaEstado.duracion) * DURACION_CINEMATICA_INTRO;
+    const actoInfo = resolverActoCinematica(tNormalizado);
+    cinematicaEstado.acto = actoInfo.acto;
+    cinematicaEstado.subtitulo = actoInfo.subtitulo;
+    cinematicaEstado.progreso = limitar(cinematicaEstado.tiempo / cinematicaEstado.duracion, 0, 1);
+
+    if (actoresCinematica) {
+      const { cartel, repartidor, camioneta } = actoresCinematica;
+      if (tNormalizado < 7) {
+        cartel.position.set(-16, 6.5, 9);
+        repartidor.grupo.visible = false;
+      } else if (tNormalizado < 14) {
+        const u = limitar((tNormalizado - 7) / 6.2, 0, 1);
+        const suave = 1 - Math.pow(1 - u, 3);
+        cartel.position.set(
+          -14 + suave * 11.8,
+          5.6 * (1 - suave) + 0.95 + Math.sin(u * Math.PI * 3) * 0.7 * (1 - u),
+          8 - suave * 7.6
+        );
+        cartel.rotation.set(Math.sin(u * Math.PI * 2) * 0.5 * (1 - u), u * Math.PI * 2, Math.cos(u * Math.PI * 2) * 0.35 * (1 - u));
+        repartidor.grupo.visible = false;
+      } else if (tNormalizado < 21) {
+        cartel.position.set(-2.2, 0.95, 0.4);
+        cartel.rotation.set(0, 0, 0);
+        repartidor.grupo.visible = true;
+        const uSombrero = limitar((tNormalizado - 14) / 2.6, 0, 1);
+        repartidor.sombrero.position.set(0.42 * (1 - uSombrero), 1.12 + uSombrero * 0.72, 0.16 * (1 - uSombrero));
+        repartidor.sombrero.rotation.z = -0.65 * (1 - uSombrero);
+        const uCamina = limitar((tNormalizado - 16.6) / 4.0, 0, 1);
+        repartidor.grupo.position.set(-2.2 + uCamina * 5.2, Math.abs(Math.sin(uCamina * Math.PI * 6)) * 0.08, 0.5 + uCamina * 1.6);
+        repartidor.grupo.rotation.y = Math.PI * 0.35;
+      } else {
+        repartidor.grupo.visible = false;
+        const uArranque = limitar((tNormalizado - 21) / 6, 0, 1);
+        if (camioneta) {
+          camioneta.materialFaro.emissiveIntensity = 2.6;
+          camioneta.grupo.position.set(3.4 + Math.sin(uArranque * 40) * 0.03, 0, 2.2 + uArranque * 14);
+          camioneta.grupo.rotation.y = -0.18 * (1 - uArranque);
+        }
+      }
+    }
+
+    if (camara && camara.position) {
+      let cx = 0;
+      let cy = 6;
+      let cz = 16;
+      let lx = -2;
+      let ly = 2;
+      let lz = -1;
+
+      if (tNormalizado < 7) {
+        const u = tNormalizado / 7;
+        cx = -14 + u * 8;
+        cy = 10.5 - u * 4.5;
+        cz = 19 - u * 6;
+        lx = -2.4;
+        ly = 1.8;
+        lz = -1.6;
+      } else if (tNormalizado < 14) {
+        const u = (tNormalizado - 7) / 7;
+        cx = -6 + u * 4.5;
+        cy = 5.5 - u * 2.1;
+        cz = 13 - u * 5.8;
+        lx = -2.2;
+        ly = 1.3;
+        lz = 0.2;
+      } else if (tNormalizado < 21) {
+        const u = (tNormalizado - 14) / 7;
+        cx = -1.5 + u * 8.5;
+        cy = 3.2 + u * 0.8;
+        cz = 7.2 + u * 2.4;
+        lx = -1.2 + u * 4.4;
+        ly = 1.5;
+        lz = 1.4;
+      } else {
+        const u = (tNormalizado - 21) / 6;
+        cx = 9.5 - u * 4.5;
+        cy = 3.8 + u * 2.2;
+        cz = 10 + u * 12;
+        lx = 3.4;
+        ly = 1.4;
+        lz = 2.2 + u * 14;
+      }
+
+      camara.position.x = cx;
+      camara.position.y = cy;
+      camara.position.z = cz;
+      if (typeof camara.lookAt === 'function') {
+        camara.lookAt(lx, ly, lz);
+      }
+    }
+
+    if (cinematicaEstado.tiempo >= cinematicaEstado.duracion) {
+      cinematicaEstado.activa = false;
+      cinematicaEstado.terminada = true;
+    }
+
+    return { ...cinematicaEstado };
+  }
+
+  function obtenerEstadoCinematicaInstancia() {
+    return { ...cinematicaEstado };
+  }
+
+  function cargarMapaInstancia(nuevoIdMapa, alProgreso = null) {
+    const definicion = resolverDefinicionMapa(nuevoIdMapa);
+    construirMapa(definicion, alProgreso);
+    return obtenerMapaActualInstancia();
+  }
+
+  async function cargarMapaProgresivoInstancia(nuevoIdMapa, alProgreso = null) {
+    const definicion = resolverDefinicionMapa(nuevoIdMapa);
+    await construirMapaProgresivo(definicion, alProgreso);
+    return obtenerMapaActualInstancia();
+  }
+
+  function puestoEn(x, z) {
+    for (const puesto of puestos) {
+      if (Math.hypot(x - puesto.x, z - puesto.z) < puesto.radio) {
+        return puesto;
+      }
+    }
+    return null;
+  }
+
+  function estaEnPuente(z) {
+    return z <= puenteActual.zInicio && z >= puenteActual.zFin;
+  }
+
+  function marcarPuestoEntregadoInstancia(puestoId) {
+    const puesto = puestos.find(item => item.id === puestoId);
+    if (!puesto) {
+      return false;
+    }
+    puesto.entregado = true;
+    puesto.completado = true;
+    puesto.materialBase.color.setHex(COLOR_COMPLETADO);
+    puesto.materialBase.emissive.setHex(COLOR_COMPLETADO);
+    puesto.materialBase.emissiveIntensity = 0.45;
+    puesto.materialAnillo.emissive.setHex(COLOR_COMPLETADO);
+    puesto.materialFaro.color.setHex(COLOR_COMPLETADO);
+    puesto.materialFaro.opacity = 0.16;
+    puesto.faro.visible = false;
+    puesto.cartel.actualizarEstado(true);
+    puesto.confeti.disparar();
+    return true;
+  }
+
+  function reiniciarPuestosInstancia() {
+    for (const puesto of puestos) {
+      puesto.entregado = false;
+      puesto.completado = false;
+      puesto.materialBase.color.setHex(COLOR_PENDIENTE);
+      puesto.materialBase.emissive.setHex(COLOR_PENDIENTE);
+      puesto.materialBase.emissiveIntensity = 0.38;
+      puesto.materialAnillo.emissive.setHex(COLOR_PENDIENTE);
+      puesto.materialFaro.color.setHex(COLOR_PENDIENTE);
+      puesto.materialFaro.opacity = 0.36;
+      puesto.faro.visible = true;
+      puesto.cartel.actualizarEstado(false);
+      puesto.confeti.reiniciar();
+    }
+  }
+
+  function obtenerInfoTerrenoInstancia(x, z) {
+    if (modoEscenario === 'infinito' && generadorInfinito) {
+      const seg = generadorInfinito.obtenerSegmentoEnZ(z);
+      const biomaSeg = resolverDefinicionMapa(seg ? seg.biomaId : mapaActual.id);
+      const cx = calcularCentroSegmentoInfinito(seg, z);
+      const dxAd = calcularCentroSegmentoInfinito(seg, z - 0.5) - calcularCentroSegmentoInfinito(seg, z + 0.5);
+      const rotacionSeguraY = Math.atan2(-dxAd, 1);
+      const enPuente = Boolean(seg && seg.puente && z <= seg.puente.zInicio && z >= seg.puente.zFin);
+      const anchoPuenteMitad = enPuente ? seg.puente.ancho * 0.5 : ANCHO_CARRETERA * 0.5;
+      const distCentro = Math.abs(x - cx);
+      const enBahiaPuesto = puestos.some(p => Math.hypot(x - p.x, z - p.z) <= p.radio + 2.4);
+      const enCarretera = (!enPuente && z <= 10 && distCentro <= ANCHO_CARRETERA * 0.5 + 0.75) || enBahiaPuesto;
+      const sobrePuenteValido = enPuente && distCentro <= anchoPuenteMitad + 0.5;
+      const rampaInfo = calcularAlturaRampaSegmentoInfinito(seg, x, z);
+      const enHielo = Boolean(seg && seg.tieneHielo && !enPuente && distCentro <= ANCHO_CARRETERA * 0.5 + 0.75);
+      const enCharco = Boolean(seg && seg.tieneCharcos && !enPuente && distCentro <= ANCHO_CARRETERA * 0.5 + 0.5);
+      const enLluvia = biomaSeg.clima === 'lluvia';
+      const enBarro = enLluvia && !enCarretera && !enPuente && distCentro <= ANCHO_CARRETERA * 0.5 + 4.2;
+      const enTunel = Boolean(seg && seg.tunel && z <= seg.tunel.zInicio && z >= seg.tunel.zFin);
+
+      let alturaY = rampaInfo.altura;
+      if (enPuente && !sobrePuenteValido) {
+        alturaY = -14;
+      }
+      let friccion = 0.74;
+      if (enHielo) {
+        friccion = 0.32;
+      } else if (enCharco) {
+        friccion = 0.42;
+      } else if (enBarro) {
+        friccion = 0.48;
+      } else if (sobrePuenteValido) {
+        friccion = 0.88;
+      } else if (enCarretera) {
+        friccion = enLluvia ? 0.84 : 1.0;
+      }
+      const zSeguro = Math.min(2, z);
+      const segSeguro = generadorInfinito.obtenerSegmentoEnZ(zSeguro);
+      const xSeguro = calcularCentroSegmentoInfinito(segSeguro, zSeguro);
+      const ySeguro = calcularAlturaRampaSegmentoInfinito(segSeguro, xSeguro, zSeguro).altura;
+
+      return {
+        alturaY,
+        friccion,
+        enCarretera,
+        enPuente: sobrePuenteValido,
+        enHielo,
+        enLluvia,
+        enCharco,
+        enBarro,
+        enTunel,
+        enRampa: rampaInfo.enRampa,
+        vientoLateral: vientoLateralActual,
+        clima: biomaSeg.clima,
+        biomaId: biomaSeg.id,
+        modoInfinito: true,
+        limiteZMin: -Infinity,
+        centroCarreteraX: cx,
+        puntoSeguroCercano: { x: xSeguro, y: ySeguro, z: zSeguro, yaw: rotacionSeguraY },
+        rotacionSeguraY,
+        orientacionCarreteraY: rotacionSeguraY
+      };
+    }
+
+    const cx = calcularCentroCarreteraMapa(mapaActual, z);
+    const dxAdelante = calcularCentroCarreteraMapa(mapaActual, z - 0.5) - calcularCentroCarreteraMapa(mapaActual, z + 0.5);
+    const rotacionSeguraY = Math.atan2(-dxAdelante, 1);
+
+    const enPuente = estaEnPuente(z);
+    const anchoPuenteMitad = puenteActual.ancho * 0.5;
+    const distCentro = Math.abs(x - cx);
+    const enBahiaPuesto = puestos.some(p => Math.hypot(x - p.x, z - p.z) <= p.radio + 2.4);
+    const enCarretera =
+      (!enPuente && z <= 10 && z >= -LARGO_CARRETERA && distCentro <= ANCHO_CARRETERA * 0.5 + 0.75) ||
+      enBahiaPuesto;
+
+    const sobrePuenteValido = enPuente && distCentro <= anchoPuenteMitad + 0.5;
+    const rampaInfo = calcularAlturaRampaMapa(mapaActual, x, z);
+    const enHielo =
+      !enPuente &&
+      distCentro <= ANCHO_CARRETERA * 0.5 + 0.75 &&
+      mapaActual.tramosHielo.some(tramo => z <= tramo.zInicio && z >= tramo.zFin);
+    const enCharco =
+      !enPuente &&
+      distCentro <= ANCHO_CARRETERA * 0.5 + 0.5 &&
+      Array.isArray(mapaActual.tramosCharcos) &&
+      mapaActual.tramosCharcos.some(tramo => z <= tramo.zInicio && z >= tramo.zFin);
+    const enLluvia = mapaActual.clima === 'lluvia';
+    const enBarro =
+      !enPuente &&
+      !enCarretera &&
+      distCentro <= ANCHO_CARRETERA * 0.5 + 4.4 &&
+      Array.isArray(mapaActual.tramosBarro) &&
+      mapaActual.tramosBarro.some(tramo => z <= tramo.zInicio && z >= tramo.zFin);
+    const enTunel =
+      Array.isArray(mapaActual.tramosTunel) &&
+      mapaActual.tramosTunel.some(tramo => z <= tramo.zInicio && z >= tramo.zFin);
+
+    let alturaY = rampaInfo.altura;
+    if (enPuente && !sobrePuenteValido) {
+      alturaY = -14;
+    }
+
+    let friccion = 0.74;
+    if (enHielo) {
+      friccion = 0.32;
+    } else if (enCharco) {
+      friccion = 0.4;
+    } else if (enBarro) {
+      friccion = 0.46;
+    } else if (sobrePuenteValido) {
+      friccion = puenteActual.tipo === 'metalico' ? 0.78 : 0.92;
+    } else if (enCarretera) {
+      friccion = enLluvia ? 0.84 : mapaActual.id === 'dunas-costeras' ? 0.88 : 1.0;
+    }
+
+    const zSeguro = limitar(z, -LARGO_CARRETERA + 8, 2);
+    const xSeguro = calcularCentroCarreteraMapa(mapaActual, zSeguro);
+    const ySeguro = calcularAlturaRampaMapa(mapaActual, xSeguro, zSeguro).altura;
+    const dxSeguro =
+      calcularCentroCarreteraMapa(mapaActual, zSeguro - 0.5) -
+      calcularCentroCarreteraMapa(mapaActual, zSeguro + 0.5);
+    const yawSeguro = Math.atan2(-dxSeguro, 1);
+
+    return {
+      alturaY,
+      friccion,
+      enCarretera,
+      enPuente: sobrePuenteValido,
+      enHielo,
+      enLluvia,
+      enCharco,
+      enBarro,
+      enTunel,
+      enRampa: rampaInfo.enRampa,
+      vientoLateral: enTunel ? 0 : vientoLateralActual,
+      clima: mapaActual.clima,
+      biomaId: mapaActual.id,
+      modoInfinito: false,
+      limiteZMin: -LARGO_CARRETERA - 8,
+      centroCarreteraX: cx,
+      puntoSeguroCercano: { x: xSeguro, y: ySeguro, z: zSeguro, yaw: yawSeguro },
+      rotacionSeguraY: yawSeguro,
+      orientacionCarreteraY: rotacionSeguraY
+    };
+  }
+
+  function estaFueraDeLimites(posicion) {
+    if (!posicion) {
+      return false;
+    }
+    const { x, y = 0, z } = posicion;
+    if (y < -2.5) {
+      return true;
+    }
+    if (modoEscenario === 'infinito' && generadorInfinito) {
+      if (z > 12) {
+        return true;
+      }
+      const seg = generadorInfinito.obtenerSegmentoEnZ(z);
+      const cx = calcularCentroSegmentoInfinito(seg, z);
+      if (seg && seg.puente && z <= seg.puente.zInicio && z >= seg.puente.zFin && Math.abs(x - cx) > seg.puente.ancho * 0.5 + 0.6) {
+        return true;
+      }
+      return Math.abs(x - cx) > 15.5;
+    }
+    if (z < -LARGO_CARRETERA - 2 || z > 12) {
+      return true;
+    }
+    const cx = calcularCentroCarreteraMapa(mapaActual, z);
+    if (estaEnPuente(z) && Math.abs(x - cx) > puenteActual.ancho * 0.5 + 0.6) {
+      return true;
+    }
+    return Math.abs(x - cx) > 15.5;
+  }
+
+  function obtenerPuntoInicio() {
+    return { x: 0, y: 0, z: 2, yaw: 0 };
+  }
+
+  function obtenerPuntoSeguroMasCercano(posicion) {
+    if (!posicion) {
+      return obtenerPuntoInicio();
+    }
+    return obtenerInfoTerrenoInstancia(posicion.x, posicion.z).puntoSeguroCercano;
+  }
+
+  function obtenerObstaculosInstancia() {
+    return obstaculos;
+  }
+
+  function obtenerTraficoVivoInstancia() {
+    return traficoVivoActores.map(a => ({
+      id: a.id,
+      tipo: a.tipo,
+      categoria: a.categoria,
+      esFaunaPeaton: a.esFaunaPeaton,
+      x: a.x,
+      y: a.y,
+      z: a.z,
+      reaccionEstado: a.reaccionEstado,
+      vecesReaccionado: a.vecesReaccionado
+    }));
+  }
+
+  function obtenerTrenesInstancia() {
+    return crucesFerroviariosActivos.map(c => ({
+      id: c.id,
+      z: c.z,
+      x: c.obsTren.x,
+      alertaActiva: c.alertaActiva,
+      barreraAbajo: c.barreraAbajo,
+      trenEnVia: c.trenEnVia
+    }));
+  }
+
+  function obtenerEstadoClimaInstancia() {
+    return {
+      clima: mapaActual.clima,
+      tipoParticulas: mapaActual.tipoClimaParticulas || 'ninguno',
+      intensidad: mapaActual.intensidadClima || 0,
+      vientoLateral: Number(vientoLateralActual.toFixed(2)),
+      rafagaActiva: rafagaActivaActual,
+      particulasActivas: particulasClima.length,
+      biomaId: mapaActual.id
+    };
+  }
+
+  function obtenerEstadoTurnoInfinitoInstancia() {
+    if (modoEscenario !== 'infinito' || !generadorInfinito) {
+      return {
+        activo: false,
+        semilla: null,
+        segmentosGenerados: 0,
+        entregas: 0,
+        tiempoRestante: 0,
+        multiplicador: 1.0,
+        bonoTiempoPorEntrega: BONO_TIEMPO_INFINITO,
+        biomaActual: mapaActual.id
+      };
+    }
+    return generadorInfinito.obtenerEstado();
+  }
+
+  function obtenerPuestosEntregaInstancia() {
+    return puestos.map(p => ({
+      id: p.id,
+      nombre: p.nombre,
+      posicion: { x: p.x, y: 0, z: p.z },
+      x: p.x,
+      z: p.z,
+      radio: p.radio,
+      completado: p.completado,
+      entregado: p.entregado
+    }));
+  }
+
+  function obtenerMapaActualInstancia() {
+    return MAPAS_DISPONIBLES.find(item => item.id === mapaActual.id) || MAPAS_DISPONIBLES[0];
+  }
+
+  function actualizar(dt = 0, tiempo, posicionJugador = null) {
+    tiempoInterno = typeof tiempo === 'number' ? tiempo : tiempoInterno + dt;
+    const t = tiempoInterno;
+    const paso = typeof dt === 'number' && Number.isFinite(dt) && dt > 0 ? dt : 0;
+
+    if (modoEscenario === 'infinito' && generadorInfinito && posicionJugador) {
+      actualizarTurnoInfinitoInstancia(posicionJugador);
+    }
+
+    const vientoBase = mapaActual.vientoBase || 0;
+    if (vientoBase > 0) {
+      const ondaRafaga = Math.sin(t * 0.85) * 0.65 + Math.sin(t * 1.9 + 0.7) * 0.35;
+      rafagaActivaActual = Math.abs(ondaRafaga) > 0.55;
+      vientoLateralActual = vientoBase * ondaRafaga;
+    } else {
+      rafagaActivaActual = false;
+      vientoLateralActual = 0;
+    }
+
+    for (const nube of nubes) {
+      nube.grupo.position.x += nube.velocidad * paso;
+      if (nube.grupo.position.x > 175) {
+        nube.grupo.position.x = -175;
+      }
+    }
+
+    const centroZClima = posicionJugador && typeof posicionJugador.z === 'number' ? posicionJugador.z : -80;
+    for (const p of particulasClima) {
+      if (p.tipo === 'lluvia') {
+        p.offsetY -= 26 * p.velocidad * paso;
+        p.offsetX += vientoLateralActual * 0.8 * paso;
+        if (p.offsetY < 0.2) {
+          p.offsetY = 18;
+        }
+      } else if (p.tipo === 'nieve' || p.tipo === 'ceniza') {
+        p.offsetY -= (p.tipo === 'nieve' ? 3.8 : 2.6) * p.velocidad * paso;
+        p.offsetX += (Math.sin(t * 1.6 + p.fase) * 1.4 + vientoLateralActual * 0.6) * paso;
+        if (p.offsetY < 0.2) {
+          p.offsetY = 18;
+        }
+      } else if (p.tipo === 'viento') {
+        const dirViento = vientoLateralActual >= 0 ? 1 : -1;
+        p.offsetX += dirViento * (16 + Math.abs(vientoLateralActual) * 3.5) * p.velocidad * paso;
+        if (p.offsetX > 24) {
+          p.offsetX = -24;
+        } else if (p.offsetX < -24) {
+          p.offsetX = 24;
+        }
+      } else {
+        p.offsetX += (2.5 + vientoLateralActual) * p.velocidad * paso;
+        p.offsetY = 1.2 + Math.abs(Math.sin(t * 0.9 + p.fase)) * 6.5;
+        if (p.offsetX > 24) {
+          p.offsetX = -24;
+        } else if (p.offsetX < -24) {
+          p.offsetX = 24;
+        }
+      }
+      p.mesh.position.set(p.offsetX, p.offsetY, centroZClima + p.offsetZ);
+    }
+
+    for (let i = ondasBocinaActivas.length - 1; i >= 0; i--) {
+      const onda = ondasBocinaActivas[i];
+      onda.edad += paso;
+      const prog = limitar(onda.edad / onda.duracion, 0, 1);
+      const escala = 0.8 + prog * onda.radioMax;
+      onda.mesh.scale.set(escala, escala, 1);
+      onda.material.opacity = (1 - prog) * 0.88;
+      if (onda.edad >= onda.duracion) {
+        grupo.remove(onda.mesh);
+        ondasBocinaActivas.splice(i, 1);
+      }
+    }
+
+    for (const bandera of banderines) {
+      bandera.mesh.rotation.y =
+        bandera.baseRot + Math.sin(t * 3.1 * mapaActual.velocidadViento + bandera.fase) * 0.24;
+    }
+
+    for (const llama of llamas) {
+      llama.cuello.rotation.z = Math.sin(t * 1.9 + llama.fase) * 0.08;
+    }
+
+    for (const item of barrerasAnimadas) {
+      const xActual = item.baseX + Math.sin(t * item.velocidad + item.fase) * item.amplitud;
+      item.obstaculo.mesh.position.x = xActual;
+      item.obstaculo.x = xActual;
+      item.obstaculo.posicion.x = xActual;
+      item.obstaculo.caja = crearCajaAABB(
+        xActual,
+        item.obstaculo.z,
+        item.dims.ancho,
+        item.dims.largo,
+        item.dims.alto,
+        0
+      );
+    }
+
+    for (const cruce of crucesFerroviariosActivos) {
+      const ciclo = ((t + cruce.fase) % cruce.periodo + cruce.periodo) % cruce.periodo;
+      const inicioAlerta = cruce.periodo * 0.48;
+      const inicioPaso = cruce.periodo * 0.62;
+      const finPaso = cruce.periodo * 0.94;
+      cruce.alertaActiva = ciclo >= inicioAlerta && ciclo <= finPaso;
+      cruce.barreraAbajo = ciclo >= inicioAlerta + 0.65 && ciclo <= finPaso;
+      cruce.trenEnVia = ciclo >= inicioPaso && ciclo <= finPaso;
+
+      const anguloBarrera = cruce.barreraAbajo ? 0 : Math.PI * 0.46;
+      for (const brazo of cruce.brazosBarrera) {
+        brazo.rotation.z = anguloBarrera;
+      }
+      if (cruce.alertaActiva) {
+        const parpadeo = Math.floor(t * 6) % 2 === 0;
+        cruce.matLuzA.emissiveIntensity = parpadeo ? 3.0 : 0.15;
+        cruce.matLuzB.emissiveIntensity = parpadeo ? 0.15 : 3.0;
+      } else {
+        cruce.matLuzA.emissiveIntensity = 0.15;
+        cruce.matLuzB.emissiveIntensity = 0.15;
+      }
+
+      const xTren = cruce.trenEnVia
+        ? cruce.baseX + cruce.sentido * (-52 + ((ciclo - inicioPaso) / Math.max(0.1, finPaso - inicioPaso)) * 104)
+        : cruce.baseX - cruce.sentido * 58;
+      cruce.trenObj.grupo.position.x = xTren;
+      cruce.obsTren.x = xTren;
+      cruce.obsTren.posicion.x = xTren;
+      const dimsT = DIMENSIONES_OBSTACULO.tren;
+      cruce.obsTren.caja = crearCajaAABB(xTren, cruce.z, dimsT.ancho, dimsT.largo, dimsT.alto, 0);
+
+      const yBarrera = cruce.barreraAbajo ? 0 : 8;
+      cruce.obsBarrera.activa = cruce.barreraAbajo;
+      cruce.obsBarrera.posicion.y = yBarrera;
+      const dimsB = DIMENSIONES_OBSTACULO['barrera-ferroviaria'];
+      cruce.obsBarrera.caja = crearCajaAABB(cruce.baseX, cruce.z + 3.8, dimsB.ancho, dimsB.largo, dimsB.alto, yBarrera);
+    }
+
+    for (const pel of peligrosEspecialesActivos) {
+      const cfg = pel.cfg;
+      if (cfg.tipo === 'bola-nieve' || cfg.tipo === 'vagoneta') {
+        const xActual = pel.baseX + Math.sin(t * (cfg.velocidad || 1.7) + (cfg.fase || 0)) * (cfg.amplitud || 5.4);
+        pel.mesh.position.x = xActual;
+        if (cfg.tipo === 'bola-nieve') {
+          pel.mesh.rotation.z = -xActual * 0.9;
+        }
+        pel.obs.x = xActual;
+        pel.obs.posicion.x = xActual;
+        pel.obs.caja = crearCajaAABB(xActual, cfg.z, pel.dims.ancho, pel.dims.largo, pel.dims.alto, 0);
+      } else {
+        const periodo = cfg.periodo || 5.0;
+        const faseCiclo = ((t + (cfg.fase || 0)) % periodo + periodo) % periodo;
+        const u = faseCiclo / periodo;
+        let yActual = 18;
+        if (u < 0.45) {
+          yActual = 18;
+          if (pel.anilloAlerta) {
+            pel.anilloAlerta.visible = true;
+            const pulso = 0.8 + 0.35 * Math.sin(t * 14);
+            pel.anilloAlerta.scale.setScalar(pulso);
+          }
+        } else if (u < 0.72) {
+          const caida = (u - 0.45) / 0.27;
+          yActual = 18 * (1 - caida * caida);
+          if (pel.anilloAlerta) {
+            pel.anilloAlerta.visible = true;
+          }
+        } else {
+          yActual = 0.95;
+          if (pel.anilloAlerta) {
+            pel.anilloAlerta.visible = false;
+          }
+        }
+        pel.mesh.position.set(pel.xBase, yActual, cfg.z);
+        pel.mesh.rotation.x = t * 2.2;
+        pel.obs.posicion.y = Math.max(0, yActual - 0.95);
+        pel.obs.caja = crearCajaAABB(pel.xBase, cfg.z, pel.dims.ancho, pel.dims.largo, pel.dims.alto, Math.max(0, yActual - 0.95));
+      }
+    }
+
+    for (const actor of traficoVivoActores) {
+      if (actor.reaccionEstado !== 'normal') {
+        actor.reaccionTiempo += paso;
+        const prog = limitar(actor.reaccionTiempo / Math.max(0.2, actor.reaccionDuracion), 0, 1);
+        const suave = 1 - Math.pow(1 - Math.min(1, prog * 2.2), 3);
+        actor.x = actor.reaccionInicioX + (actor.reaccionObjetivoX - actor.reaccionInicioX) * suave;
+        if (actor.reaccionEstado === 'saltando-acera') {
+          const arcoSalto = prog < 0.45 ? Math.sin((prog / 0.45) * Math.PI) * 1.45 : 0;
+          actor.y = arcoSalto;
+        } else if (actor.reaccionEstado === 'asustado') {
+          actor.y = Math.abs(Math.sin(t * 14)) * 0.28 * (1 - prog);
+        } else {
+          actor.y = 0;
+        }
+        if (actor.categoria === 'vehiculo') {
+          actor.z += actor.sentido * actor.velocidad * 0.35 * paso;
+          if (actor.z < actor.zMin) {
+            actor.z = actor.zMax;
+          } else if (actor.z > actor.zMax) {
+            actor.z = actor.zMin;
+          }
+        }
+        if (actor.reaccionTiempo >= actor.reaccionDuracion) {
+          actor.reaccionEstado = 'normal';
+          actor.y = 0;
+        }
+      } else if (actor.categoria === 'vehiculo') {
+        actor.z += actor.sentido * actor.velocidad * paso;
+        if (actor.z < actor.zMin) {
+          actor.z = actor.zMax;
+        } else if (actor.z > actor.zMax) {
+          actor.z = actor.zMin;
+        }
+        const cxCar =
+          modoEscenario === 'infinito' && generadorInfinito
+            ? calcularCentroSegmentoInfinito(generadorInfinito.obtenerSegmentoEnZ(actor.z), actor.z)
+            : calcularCentroCarreteraMapa(mapaActual, actor.z);
+        actor.baseX = cxCar;
+        actor.x = cxCar + actor.carril;
+        actor.y = 0;
+        actor.modelo.grupo.rotation.y = actor.sentido > 0 ? 0 : Math.PI;
+      } else {
+        const desp = Math.sin(t * actor.velocidad + actor.fase) * actor.amplitud;
+        const velDeriv = Math.cos(t * actor.velocidad + actor.fase);
+        actor.x = actor.baseX + desp;
+        actor.y = actor.modo === 'baile' ? Math.abs(Math.sin(t * 7.5 + actor.fase)) * 0.32 : Math.abs(Math.sin(t * 5.2 + actor.fase)) * 0.08;
+        actor.modelo.grupo.rotation.y = velDeriv >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+        if (actor.modelo.brazos) {
+          actor.modelo.brazos.rotation.z = Math.sin(t * 8 + actor.fase) * 0.35;
+        }
+        if (actor.modelo.cola) {
+          actor.modelo.cola.rotation.z = Math.sin(t * 10 + actor.fase) * 0.4;
+        }
+      }
+
+      actor.modelo.grupo.position.set(actor.x, actor.y, actor.z);
+      actor.obs.x = actor.x;
+      actor.obs.z = actor.z;
+      actor.obs.posicion.x = actor.x;
+      actor.obs.posicion.y = actor.y;
+      actor.obs.posicion.z = actor.z;
+      actor.obs.caja = crearCajaAABB(actor.x, actor.z, actor.dims.ancho, actor.dims.largo, actor.dims.alto, actor.y);
+    }
+
+    for (const matLava of grietasLavaAnimadas) {
+      matLava.emissiveIntensity = 1.6 + 0.65 * Math.sin(t * 3.1);
+    }
+
+    for (let i = 0; i < puestos.length; i++) {
+      const puesto = puestos[i];
+      if (!puesto.completado && puesto.faro.visible) {
+        const pulso = 0.5 + 0.5 * Math.sin(t * 3.4 + i * 1.1);
+        puesto.materialFaro.opacity = 0.22 + pulso * 0.28;
+        puesto.materialBase.emissiveIntensity = 0.28 + pulso * 0.28;
+        puesto.materialAnillo.emissiveIntensity = 0.65 + pulso * 0.65;
+      }
+      puesto.confeti.actualizar(paso);
+    }
+
+    if (texturaRioActiva) {
+      texturaRioActiva.offset.x = (t * 0.18) % 1;
+      texturaRioActiva.offset.y = Math.sin(t * 0.9) * 0.04;
+    }
+    if (materialRioActivo) {
+      materialRioActivo.emissiveIntensity = 0.3 + 0.14 * Math.sin(t * 2.2);
+    }
+
+    for (const puff of humoFogata) {
+      const ciclo = (puff.fase + t * 0.28) % 1;
+      puff.mesh.position.set(
+        puff.baseX + Math.sin(t * 1.4 + puff.fase * 6) * 0.35 * ciclo,
+        0.95 + ciclo * 4.2,
+        puff.baseZ + Math.cos(t * 1.1 + puff.fase * 5) * 0.28 * ciclo
+      );
+      const escala = 0.55 + ciclo * 1.35;
+      puff.mesh.scale.setScalar(escala);
+    }
+
+    if (mascotaPatio) {
+      mascotaPatio.angulo += paso * 0.55;
+      const mx = mascotaPatio.centroX + Math.cos(mascotaPatio.angulo) * mascotaPatio.radio;
+      const mz = mascotaPatio.centroZ + Math.sin(mascotaPatio.angulo) * mascotaPatio.radio;
+      mascotaPatio.grupo.position.set(mx, Math.abs(Math.sin(t * 6.5)) * 0.12, mz);
+      mascotaPatio.grupo.rotation.y = -mascotaPatio.angulo + Math.PI * 0.5;
+      mascotaPatio.cuello.rotation.z = Math.sin(t * 3.2) * 0.12;
+    }
+
+    for (const trofeo of trofeosGiratorios) {
+      trofeo.rotation.y = t * 1.3;
+    }
+  }
+
+  construirMapa(mapaActual);
+
+  const api = {
+    grupo,
+    ANCHO_CARRETERA,
+    LARGO_CARRETERA,
+    PUENTE: puenteActual,
+    MAPAS_DISPONIBLES,
+    BIOMAS_TEMATICOS,
+    NIVELES_HUB_CASA,
+    puestos,
+    obstaculos,
+    cargarMapa: cargarMapaInstancia,
+    cargarMapaProgresivo: cargarMapaProgresivoInstancia,
+    cargarHubCasa: cargarHubCasaInstancia,
+    establecerNivelCasaHub: establecerNivelCasaHubInstancia,
+    obtenerNivelCasaHub: () => nivelCasaHub,
+    obtenerModoEscenario: () => modoEscenario,
+    actualizarCamaraHub: actualizarCamaraHubInstancia,
+    iniciarCinematicaIntro: iniciarCinematicaIntroInstancia,
+    actualizarCinematicaIntro: actualizarCinematicaIntroInstancia,
+    saltarCinematicaIntro: saltarCinematicaIntroInstancia,
+    obtenerEstadoCinematica: obtenerEstadoCinematicaInstancia,
+    iniciarTurnoInfinito: iniciarTurnoInfinitoInstancia,
+    actualizarTurnoInfinito: actualizarTurnoInfinitoInstancia,
+    obtenerEstadoTurnoInfinito: obtenerEstadoTurnoInfinitoInstancia,
+    aplicarBocina: aplicarBocinaInstancia,
+    obtenerTraficoVivo: obtenerTraficoVivoInstancia,
+    obtenerTrenes: obtenerTrenesInstancia,
+    obtenerEstadoClima: obtenerEstadoClimaInstancia,
+    puestoEn,
+    estaEnPuente,
+    marcarPuestoEntregado: marcarPuestoEntregadoInstancia,
+    reiniciarPuestos: reiniciarPuestosInstancia,
+    estaFueraDeLimites,
+    obtenerPuntoInicio,
+    obtenerPuntoSeguroMasCercano,
+    obtenerObstaculos: obtenerObstaculosInstancia,
+    obtenerPuestos: obtenerPuestosEntregaInstancia,
+    obtenerPuestosEntrega: obtenerPuestosEntregaInstancia,
+    obtenerInfoTerreno: obtenerInfoTerrenoInstancia,
+    obtenerMapaActual: obtenerMapaActualInstancia,
+    actualizar,
+    actualizarEscenario: actualizar,
+    destruir: limpiarEscenarioActual
+  };
+
+  instanciaActiva = api;
+  return api;
+}
+
+export function cargarHubCasa(nivel = 1, opciones = {}) {
+  return instanciaActiva ? instanciaActiva.cargarHubCasa(nivel, opciones) : { modo: 'hub', nivelCasa: limitar(nivel, 1, 4) };
+}
+
+export function establecerNivelCasaHub(nivel = 1) {
+  return instanciaActiva ? instanciaActiva.establecerNivelCasaHub(nivel) : limitar(nivel, 1, 4);
+}
+
+export function obtenerNivelCasaHub() {
+  return instanciaActiva ? instanciaActiva.obtenerNivelCasaHub() : 1;
+}
+
+export function obtenerModoEscenario() {
+  return instanciaActiva ? instanciaActiva.obtenerModoEscenario() : 'ruta';
+}
+
+export function actualizarCamaraHub(camara, dt = 1 / 60) {
+  return instanciaActiva ? instanciaActiva.actualizarCamaraHub(camara, dt) : false;
+}
+
+export function iniciarCinematicaIntro(duracion = DURACION_CINEMATICA_INTRO) {
+  return instanciaActiva
+    ? instanciaActiva.iniciarCinematicaIntro(duracion)
+    : { activa: false, tiempo: 0, duracion, progreso: 0, acto: 1, subtitulo: ACTOS_CINEMATICA_INTRO[0].subtitulo, terminada: false };
+}
+
+export function actualizarCinematicaIntro(camara, dt = 1 / 60) {
+  return instanciaActiva ? instanciaActiva.actualizarCinematicaIntro(camara, dt) : null;
+}
+
+export function saltarCinematicaIntro() {
+  return instanciaActiva ? instanciaActiva.saltarCinematicaIntro() : null;
+}
+
+export function obtenerEstadoCinematica() {
+  return instanciaActiva ? instanciaActiva.obtenerEstadoCinematica() : null;
+}
+
+export function cargarMapa(idMapa, alProgreso = null) {
+  if (!instanciaActiva) {
+    return MAPAS_DISPONIBLES.find(item => item.id === idMapa) || MAPAS_DISPONIBLES[0];
+  }
+  return instanciaActiva.cargarMapa(idMapa, alProgreso);
+}
+
+export async function cargarMapaProgresivo(idMapa, alProgreso = null) {
+  if (!instanciaActiva) {
+    if (typeof alProgreso === 'function') {
+      alProgreso(100, 'Ruta lista');
+    }
+    return MAPAS_DISPONIBLES.find(item => item.id === idMapa) || MAPAS_DISPONIBLES[0];
+  }
+  return instanciaActiva.cargarMapaProgresivo(idMapa, alProgreso);
+}
+
+export function iniciarTurnoInfinito(semilla = 1337, opciones = {}) {
+  return instanciaActiva
+    ? instanciaActiva.iniciarTurnoInfinito(semilla, opciones)
+    : crearGeneradorTurnoInfinito(semilla, opciones).obtenerEstado();
+}
+
+export function actualizarTurnoInfinito(posicionJugador = null) {
+  return instanciaActiva ? instanciaActiva.actualizarTurnoInfinito(posicionJugador) : null;
+}
+
+export function obtenerEstadoTurnoInfinito() {
+  return instanciaActiva
+    ? instanciaActiva.obtenerEstadoTurnoInfinito()
+    : {
+        activo: false,
+        semilla: null,
+        segmentosGenerados: 0,
+        entregas: 0,
+        tiempoRestante: 0,
+        multiplicador: 1.0,
+        bonoTiempoPorEntrega: BONO_TIEMPO_INFINITO,
+        biomaActual: MAPAS_DISPONIBLES[0].id
+      };
+}
+
+export function aplicarBocina(origen = null, radio = RADIO_BOCINA_BASE) {
+  return instanciaActiva
+    ? instanciaActiva.aplicarBocina(origen, radio)
+    : { afectados: 0, detalles: [], radio, origen: origen || { x: 0, y: 0, z: 0 } };
+}
+
+export function obtenerTraficoVivo() {
+  return instanciaActiva ? instanciaActiva.obtenerTraficoVivo() : [];
+}
+
+export function obtenerTrenes() {
+  return instanciaActiva ? instanciaActiva.obtenerTrenes() : [];
+}
+
+export function obtenerEstadoClima() {
+  return instanciaActiva
+    ? instanciaActiva.obtenerEstadoClima()
+    : {
+        clima: DEFINICIONES_MAPAS[0].clima,
+        tipoParticulas: 'ninguno',
+        intensidad: 0,
+        vientoLateral: 0,
+        rafagaActiva: false,
+        particulasActivas: 0,
+        biomaId: DEFINICIONES_MAPAS[0].id
+      };
+}
+
+export function actualizarEscenario(dt = 0, tiempo, posicionJugador = null) {
+  if (instanciaActiva) {
+    instanciaActiva.actualizar(dt, tiempo, posicionJugador);
+  }
+}
+
+export function obtenerObstaculos() {
+  return instanciaActiva ? instanciaActiva.obtenerObstaculos() : [];
+}
+
+export function obtenerPuestosEntrega() {
+  return instanciaActiva ? instanciaActiva.obtenerPuestosEntrega() : MAPAS_DISPONIBLES[0].puestos;
+}
+
+export function obtenerInfoTerreno(x, z) {
+  if (instanciaActiva) {
+    return instanciaActiva.obtenerInfoTerreno(x, z);
+  }
+  const mapa = DEFINICIONES_MAPAS[0];
+  const cx = calcularCentroCarreteraMapa(mapa, z);
+  const enPuente = z <= mapa.puente.zInicio && z >= mapa.puente.zFin;
+  const dist = Math.abs(x - cx);
+  const enCarretera = !enPuente && z <= 10 && z >= -LARGO_CARRETERA && dist <= ANCHO_CARRETERA * 0.5 + 0.75;
+  const sobrePuente = enPuente && dist <= mapa.puente.ancho * 0.5 + 0.5;
+  const zSeguro = limitar(z, -LARGO_CARRETERA + 8, 2);
+  const xSeguro = calcularCentroCarreteraMapa(mapa, zSeguro);
+  return {
+    alturaY: enPuente && !sobrePuente ? -14 : 0,
+    friccion: enCarretera ? 1.0 : sobrePuente ? 0.92 : 0.74,
+    enCarretera,
+    enPuente: sobrePuente,
+    enHielo: false,
+    enLluvia: false,
+    enCharco: false,
+    enBarro: false,
+    enTunel: false,
+    enRampa: false,
+    vientoLateral: 0,
+    clima: mapa.clima,
+    biomaId: mapa.id,
+    modoInfinito: false,
+    limiteZMin: -LARGO_CARRETERA - 8,
+    centroCarreteraX: cx,
+    puntoSeguroCercano: { x: xSeguro, y: 0, z: zSeguro, yaw: 0 },
+    rotacionSeguraY: 0,
+    orientacionCarreteraY: 0
+  };
+}
+
+export function obtenerMapaActual() {
+  return instanciaActiva ? instanciaActiva.obtenerMapaActual() : MAPAS_DISPONIBLES[0];
+}
+
+export function marcarPuestoEntregado(puestoId) {
+  return instanciaActiva ? instanciaActiva.marcarPuestoEntregado(puestoId) : false;
+}
+
+export function reiniciarPuestos() {
+  if (instanciaActiva) {
+    instanciaActiva.reiniciarPuestos();
+  }
+}

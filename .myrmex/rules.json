@@ -1,0 +1,22 @@
+[
+  {
+    "id": "RUTA_ES6_NO_COMMENTS",
+    "severity": "strict",
+    "description": "JavaScript ES6 modular nativo (.js) sin TypeScript y con CERO comentarios (ni // ni /* */) en src/, server.js, tools/, tests/ e index.html."
+  },
+  {
+    "id": "RUTA_NO_REWRITE_BASE",
+    "severity": "strict",
+    "description": "PROHIBIDO reescribir desde cero src/escenario.js, src/vehiculo.js, src/colisiones.js, src/partida.js o src/interfaz.js. Conservar todos sus exports existentes y realizar integraciones quirurgicas con los nuevos modulos ES6."
+  },
+  {
+    "id": "RUTA_GOLDSRC_1998",
+    "severity": "strict",
+    "description": "Estetica GoldSrc (1998) obligatoria via src/goldsrc.js: NearestFilter en minFilter y magFilter, generateMipmaps=false, flatShading=true, MeshLambertMaterial/MeshBasicMaterial; prohibidos normalMap y roughnessMap."
+  },
+  {
+    "id": "RUTA_QA_GATE",
+    "severity": "strict",
+    "description": "Antes de dar por terminado cualquier bloque, deben pasar al 100% npm test (tests/verificar.test.js) y npm run qa:browser (0 errores en Chromium WebGL real)."
+  }
+]

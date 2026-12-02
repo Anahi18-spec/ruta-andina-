@@ -1,0 +1,8 @@
+[
+  {
+    "ts": "2026-11-30 07:57 UTC",
+    "kind": "SELF_AUDIT",
+    "critique": "Estabilidad de colonia: 0% en 2 olas · Cola P:5 D:16.",
+    "rule": "Mantener contexto AST focalizado y verificacion determinista antes de cada commit."
+  }
+]
