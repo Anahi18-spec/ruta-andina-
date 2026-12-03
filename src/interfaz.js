@@ -201,6 +201,36 @@ export const MAPAS_INTERFAZ = Object.freeze([
       Object.freeze({ id: 2, nombre: 'PUESTO 2', x: -6.4, z: -206, radio: 4.6 }),
       Object.freeze({ id: 3, nombre: 'PUESTO 3', x: 6.4, z: -294, radio: 4.6 })
     ])
+  }),
+  Object.freeze({
+    id: 'abra-de-ticlio',
+    nombre: 'Abra de Ticlio',
+    subtitulo: '4,818 msnm · Curvas de la Muerte',
+    clima: 'helado',
+    dificultad: 'Extrema',
+    acento: '#94a3b8',
+    gradiente: 'linear-gradient(135deg, #1e293b 0%, #475569 55%, #94a3b8 100%)',
+    descripcion: 'Seis horquillas encadenadas con soroche severo, neblina espesa y frenos al límite.',
+    puestos: Object.freeze([
+      Object.freeze({ id: 1, nombre: 'PUESTO 1', x: -7.9, z: -390, radio: 5.2 }),
+      Object.freeze({ id: 2, nombre: 'PUESTO 2', x: 7.8, z: -900, radio: 5.2 }),
+      Object.freeze({ id: 3, nombre: 'PUESTO 3', x: -8.1, z: -1300, radio: 5.2 })
+    ])
+  }),
+  Object.freeze({
+    id: 'espejo-del-titicaca',
+    nombre: 'Espejo del Titicaca',
+    subtitulo: 'Altiplano Tormentoso · Calzada Incaica',
+    clima: 'lluvia',
+    dificultad: 'Maestra',
+    acento: '#38bdf8',
+    gradiente: 'linear-gradient(135deg, #0f172a 0%, #1d4ed8 52%, #38bdf8 100%)',
+    descripcion: 'Calzada elevada sobre el lago sagrado bajo tormenta eléctrica y ráfagas laterales.',
+    puestos: Object.freeze([
+      Object.freeze({ id: 1, nombre: 'PUESTO 1', x: 8.1, z: -380, radio: 5.2 }),
+      Object.freeze({ id: 2, nombre: 'PUESTO 2', x: -8.0, z: -920, radio: 5.2 }),
+      Object.freeze({ id: 3, nombre: 'PUESTO 3', x: 8.3, z: -1320, radio: 5.2 })
+    ])
   })
 ]);
 
@@ -270,6 +300,12 @@ export const CONSEJOS_DON_ROGELIO = Object.freeze({
   ]),
   'cumbre-volcanica': Object.freeze([
     'Don Rogelio dice: «Esquiva los anillos de caída en la Cumbre Volcánica: esas rocas queman el chasis.»'
+  ]),
+  'abra-de-ticlio': Object.freeze([
+    'Don Rogelio dice: «En el Abra de Ticlio activa freno de motor [B] en cada bajada: a 4,818 msnm no perdona.»'
+  ]),
+  'espejo-del-titicaca': Object.freeze([
+    'Don Rogelio dice: «Cruza con pulso firme la calzada del Titicaca: el viento lateral empuja hacia el lago.»'
   ]),
   infinito: Object.freeze([
     'Don Rogelio dice: «En Turno Infinito cada entrega suma +18s y eleva tu multiplicador de soles.»'
@@ -3163,7 +3199,7 @@ body[data-modo-trailer="true"] #aviso-puesto {
   max-width: calc(100vw - 1.36rem);
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: 6px;
   background: linear-gradient(180deg, rgba(31, 24, 19, 0.96) 0%, rgba(18, 13, 10, 0.96) 100%);
   border: 2px solid #d97706;
   border-radius: 2px;
@@ -3199,6 +3235,12 @@ body[data-modo-trailer="true"] #aviso-puesto {
   background: transparent;
   box-shadow: none;
   pointer-events: none;
+}
+
+.ra-comunicacion-andina .ra-walkie-talkie[data-transmitiendo="true"] {
+  animation: none;
+  transform: none;
+  border-bottom-color: #fde047;
 }
 
 .ra-comunicacion-andina .ra-walkie-retrato {
@@ -4142,7 +4184,7 @@ export function crearInterfaz(opciones = {}) {
           ...MAPAS_INTERFAZ[idx % MAPAS_INTERFAZ.length],
           ...mapa
         }))
-      : MAPAS_INTERFAZ.map(mapa => ({ ...mapa, puestos: mapa.puestos.map(p => ({ ...p })) }));
+      : MAPAS_INTERFAZ.map(mapa => ({ ...mapa, puestos: Array.isArray(mapa.puestos) ? mapa.puestos.map(p => ({ ...p })) : [] }));
   const catalogoInterfaz = opciones.catalogoAssets || catalogoAssets;
   let turboActivoPrevio = false;
 

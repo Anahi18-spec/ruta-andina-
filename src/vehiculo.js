@@ -473,6 +473,7 @@ export function crearVehiculo(scene, opciones = {}) {
     enSuelo: true,
     anguloDireccion: 0,
     pitchSuspension: 0,
+    pitchTerreno: 0,
     pitchVel: 0,
     rollSuspension: 0,
     rollVel: 0,
@@ -2813,7 +2814,7 @@ export function crearVehiculo(scene, opciones = {}) {
     const reboteMarcha = Math.sin(estado.reboteFase) * Math.min(1, Math.abs(estado.velocidad) / 14) * 0.028;
 
     carroceriaGrupo.position.y = estado.heaveSuspension + reboteMarcha + Math.abs(oscilacionImpacto) * 0.07;
-    carroceriaGrupo.rotation.x = estado.pitchSuspension + oscilacionImpacto * 0.14;
+    carroceriaGrupo.rotation.x = (estado.pitchTerreno || 0) + estado.pitchSuspension + oscilacionImpacto * 0.14;
     carroceriaGrupo.rotation.z = estado.rollSuspension + oscilacionImpacto * 0.22;
 
     const enModoCabina = MODOS_CAMARA[estado.modoCamaraIndice] === 'cabina';
@@ -3475,8 +3476,16 @@ export function crearVehiculo(scene, opciones = {}) {
     estado.x += (-sinY * estado.velocidad + cosY * estado.velocidadLateral) * paso;
     estado.z += (-cosY * estado.velocidad - sinY * estado.velocidadLateral) * paso;
 
-    if (infoTerreno) {
-      const alturaSuelo = typeof infoTerreno.alturaY === 'number' ? infoTerreno.alturaY : 0;
+    const terrenoPost = obtenerInfoTerrenoOpcional ? obtenerInfoTerrenoOpcional(estado.x, estado.z) : infoTerreno;
+    const terrenoFirme = terrenoPost || infoTerreno;
+    if (terrenoFirme) {
+      const alturaSuelo = typeof terrenoFirme.alturaY === 'number' ? terrenoFirme.alturaY : 0;
+      const pendObj = typeof terrenoFirme.pendienteRad === 'number' ? limitar(terrenoFirme.pendienteRad, -0.32, 0.32) : 0;
+      estado.pitchTerreno += (pendObj - (estado.pitchTerreno || 0)) * (1 - Math.exp(-10 * paso));
+      if (terrenoFirme.enBache && Math.abs(estado.velocidad) > 4) {
+        estado.heaveVel -= 0.18;
+        aplicarSacudidaImpacto(0.16);
+      }
       const estabaEnAire = !estado.enSuelo;
       if (estado.y > alturaSuelo + 0.06 || estado.velY > 0.2) {
         estado.velY -= GRAVEDAD * paso;
@@ -3506,11 +3515,12 @@ export function crearVehiculo(scene, opciones = {}) {
         }
       }
 
-      if (estado.x < -34) {
-        estado.x = -34;
+      const cxLim = infoTerreno && typeof infoTerreno.centroCarreteraX === 'number' ? infoTerreno.centroCarreteraX : 0;
+      if (estado.x < cxLim - 58) {
+        estado.x = cxLim - 58;
         estado.velocidad *= 0.5;
-      } else if (estado.x > 34) {
-        estado.x = 34;
+      } else if (estado.x > cxLim + 58) {
+        estado.x = cxLim + 58;
         estado.velocidad *= 0.5;
       }
     } else {

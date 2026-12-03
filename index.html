@@ -435,6 +435,19 @@
   </dialog>
 
   <script type="module">
+    if (typeof window !== 'undefined' && typeof URLSearchParams !== 'undefined') {
+      const paramsInicio = new URLSearchParams(window.location.search);
+      if (paramsInicio.get('reset') === '1') {
+        try {
+          for (const k of ['ruta_andina_perfil_activo', 'ruta_andina_slot_1', 'ruta_andina_slot_2', 'ruta_andina_slot_3', 'ruta-andina-progreso-v2', 'ruta-andina-records-v1', 'ruta-andina-mapa-actual-v1']) {
+            localStorage.removeItem(k);
+          }
+        } catch {}
+        if (window.history && typeof window.history.replaceState === 'function') {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+      }
+    }
     import * as THREE from 'three';
     import { crearEscenario } from './src/escenario.js';
     import {
@@ -661,7 +674,7 @@
         interfaz.ocultarMenuInicio();
         escenario.iniciarTurnoInfinito(2026);
         iniciarTurnoInfinito(2026);
-        vehiculo.reiniciar();
+        vehiculo.reiniciar(escenario.obtenerPuntoInicio ? escenario.obtenerPuntoInicio() : null);
         aplicarEsteticaGoldSrc(escena);
         aplicarEsteticaGoldSrc(vehiculo.grupo);
         iniciarMusicaAmbiente();
@@ -700,7 +713,10 @@
         interfaz.transmitirWalkieTalkie(`¡Copa Repartidor Andino en marcha (${submodo})! Recuerda: Velocidad + Paquetes - Multas.`, { canal: 'CH-05 · COPA ANDINA' });
       },
       alSeleccionarMapa: mapaId => {
-        if (!enMenuInicio) {
+        if (enMenuInicio) {
+          escenario.cargarMapa(mapaId);
+          aplicarEsteticaGoldSrc(escena);
+        } else {
           cargarMapaConPantalla(mapaId, false);
         }
       },

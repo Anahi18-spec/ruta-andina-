@@ -63,7 +63,9 @@ export const MAPAS_RUTA = Object.freeze([
   'mina-subterranea',
   'pueblo-en-fiesta',
   'ruta-del-tren',
-  'cumbre-volcanica'
+  'cumbre-volcanica',
+  'abra-de-ticlio',
+  'espejo-del-titicaca'
 ]);
 export const ESTADOS_PARTIDA = Object.freeze({
   MENU: 'menu',
@@ -82,19 +84,19 @@ export const NIVELES_CASA = Object.freeze([
   Object.freeze({
     nivel: 2,
     nombre: 'Casa de Ladrillo',
-    costo: 600,
+    costo: 900,
     descripcion: 'Casa de ladrillo tarrajeada, garaje techado de madera y jardín con flores andinas.'
   }),
   Object.freeze({
     nivel: 3,
     nombre: 'Casa Andina 2 Pisos',
-    costo: 1600,
+    costo: 1900,
     descripcion: 'Casa andina de dos pisos con balcón de madera, taller mecánico iluminado y mascota animada en el patio.'
   }),
   Object.freeze({
     nivel: 4,
     nombre: 'Mansión Andina',
-    costo: 3500,
+    costo: 3200,
     descripcion: 'Mansión Andina en la cima con mirador panorámico, vitrina de trofeos 3D y tu flota completa estacionada.'
   })
 ]);
@@ -201,7 +203,7 @@ export const CATALOGO_VEHICULOS = Object.freeze([
     id: 'el-toro',
     nombre: 'El Toro',
     tipo: 'Furgoneta Cerrada',
-    costo: 900,
+    costo: 1200,
     descripcion: 'Tolva cerrada que reduce caídas laterales de cajas, mayor peso e inercia en curvas.',
     stats: Object.freeze({
       velMax: 19.2,
@@ -223,7 +225,7 @@ export const CATALOGO_VEHICULOS = Object.freeze([
     id: 'el-condor',
     nombre: 'El Cóndor',
     tipo: 'Buggy Todo-Terreno',
-    costo: 1800,
+    costo: 2300,
     descripcion: 'Suspensión de recorrido largo, alta velocidad punta y gran respuesta en saltos y atajos.',
     stats: Object.freeze({
       velMax: 23.6,
@@ -245,7 +247,7 @@ export const CATALOGO_VEHICULOS = Object.freeze([
     id: 'el-titan',
     nombre: 'El Titán',
     tipo: 'Camión 6x6',
-    costo: 3000,
+    costo: 3900,
     descripcion: 'Tracción total imparable en hielo, barro y cargas ultra-pesadas.',
     stats: Object.freeze({
       velMax: 18.8,
@@ -384,9 +386,9 @@ const PUNTOS_VICTORIA_BASE = 500;
 const PUNTOS_POR_CAJA_VICTORIA = 150;
 const PUNTOS_POR_ESTRELLA = 250;
 const PENALIZACION_CHOQUE = 75;
-const PAGO_BASE_ENTREGA = 120;
-const PROPINA_POR_SEGUNDO = 2.5;
-const BONO_SOLES_POR_CAJA = 20;
+const PAGO_BASE_ENTREGA = 65;
+const PROPINA_POR_SEGUNDO = 0.7;
+const BONO_SOLES_POR_CAJA = 12;
 const BONO_CARGA_PERFECTA = 50;
 const COOLDOWN_MULTA_REPETIDA = 2.5;
 
@@ -400,7 +402,9 @@ const TIEMPOS_LIMITE_PUESTOS = Object.freeze({
   'mina-subterranea': Object.freeze({ 1: 38, 2: 46, 3: 50 }),
   'pueblo-en-fiesta': Object.freeze({ 1: 42, 2: 48, 3: 52 }),
   'ruta-del-tren': Object.freeze({ 1: 44, 2: 52, 3: 56 }),
-  'cumbre-volcanica': Object.freeze({ 1: 36, 2: 44, 3: 48 })
+  'cumbre-volcanica': Object.freeze({ 1: 36, 2: 44, 3: 48 }),
+  'abra-de-ticlio': Object.freeze({ 1: 42, 2: 50, 3: 56 }),
+  'espejo-del-titicaca': Object.freeze({ 1: 44, 2: 52, 3: 58 })
 });
 
 const METAS_TIEMPO_MAPA = Object.freeze({
@@ -413,7 +417,9 @@ const METAS_TIEMPO_MAPA = Object.freeze({
   'mina-subterranea': Object.freeze({ oro: 78, plata: 120 }),
   'pueblo-en-fiesta': Object.freeze({ oro: 70, plata: 110 }),
   'ruta-del-tren': Object.freeze({ oro: 82, plata: 128 }),
-  'cumbre-volcanica': Object.freeze({ oro: 85, plata: 132 })
+  'cumbre-volcanica': Object.freeze({ oro: 85, plata: 132 }),
+  'abra-de-ticlio': Object.freeze({ oro: 105, plata: 160 }),
+  'espejo-del-titicaca': Object.freeze({ oro: 108, plata: 165 })
 });
 
 const MELODIA_ANDINA = Object.freeze([
@@ -540,6 +546,28 @@ export const TEMAS_MUSICALES_BIOMA = Object.freeze({
     melodia: Object.freeze([329.63, 349.23, 440.0, 493.88, 523.25, 493.88, 440.0, 392.0, 329.63, 440.0, 523.25, 659.25, 587.33, 523.25, 493.88, 440.0]),
     bajo: Object.freeze([164.81, 164.81, 0, 164.81, 196.0, 0, 174.61, 164.81, 164.81, 164.81, 220.0, 0, 196.0, 174.61, 164.81, 146.83]),
     percusion: Object.freeze([1, 2, 1, 2, 1, 1, 2, 2, 1, 2, 1, 2, 1, 1, 1, 2])
+  }),
+  'abra-de-ticlio': Object.freeze({
+    id: 'abra-de-ticlio',
+    nombre: 'Viento Cortante de Ticlio',
+    bpmBase: 134,
+    ondaMelodia: 'triangle',
+    ondaBajo: 'sawtooth',
+    corteHz: 1700,
+    melodia: Object.freeze([440.0, 523.25, 587.33, 659.25, 587.33, 523.25, 440.0, 392.0, 440.0, 523.25, 659.25, 783.99, 659.25, 587.33, 523.25, 440.0]),
+    bajo: Object.freeze([110.0, 110.0, 130.81, 146.83, 164.81, 146.83, 130.81, 98.0, 110.0, 110.0, 130.81, 164.81, 146.83, 130.81, 110.0, 98.0]),
+    percusion: Object.freeze([1, 0, 2, 1, 1, 2, 0, 2, 1, 0, 2, 1, 1, 2, 1, 2])
+  }),
+  'espejo-del-titicaca': Object.freeze({
+    id: 'espejo-del-titicaca',
+    nombre: 'Tormenta sobre el Titicaca',
+    bpmBase: 128,
+    ondaMelodia: 'triangle',
+    ondaBajo: 'triangle',
+    corteHz: 1850,
+    melodia: Object.freeze([392.0, 440.0, 523.25, 587.33, 659.25, 587.33, 523.25, 440.0, 392.0, 523.25, 587.33, 659.25, 783.99, 659.25, 587.33, 523.25]),
+    bajo: Object.freeze([130.81, 130.81, 146.83, 164.81, 196.0, 164.81, 146.83, 130.81, 130.81, 146.83, 164.81, 196.0, 174.61, 164.81, 146.83, 130.81]),
+    percusion: Object.freeze([1, 2, 0, 2, 1, 2, 1, 2, 1, 2, 0, 2, 1, 2, 1, 0])
   })
 });
 
@@ -2311,6 +2339,12 @@ export function esCinematicaVista() {
 export function cargarProgresoPersistido(storageExplicito = null) {
   storageProgresoActivo = storageExplicito || storageProgresoActivo;
   progresoCarrera = leerProgresoStorage(storageProgresoActivo);
+  const esBrowserLocal = typeof window !== 'undefined' && (!storageExplicito || storageExplicito === window.localStorage);
+  if (esBrowserLocal && progresoCarrera && !progresoCarrera.economiaVersionV4 && Number(progresoCarrera.dinero) > 1200) {
+    progresoCarrera.dinero = 350;
+    progresoCarrera.economiaVersionV4 = true;
+    guardarProgresoStorage(progresoCarrera, storageProgresoActivo);
+  }
   return {
     ...progresoCarrera,
     logrosDesbloqueados: { ...progresoCarrera.logrosDesbloqueados },

@@ -41,7 +41,6 @@ export function construirCordilleraSeguraV3(grupo, definicion, texturaRoca, azar
   function agregarPico(x, z, radio, alto, conNieve) {
     const mont = new THREE.Group();
     const mat = materialesMont[Math.floor(azar() * materialesMont.length)];
-    const yBase = Math.min(0, calcularAlturaCarreteraUnico(definicion.id, z) - 6);
 
     const n1 = new THREE.Mesh(geoBase, mat);
     n1.scale.set(radio, alto, radio);
@@ -58,7 +57,7 @@ export function construirCordilleraSeguraV3(grupo, definicion, texturaRoca, azar
     cima.position.y = alto * 0.98;
     mont.add(cima);
 
-    mont.position.set(x, yBase, z);
+    mont.position.set(x, -0.5, z);
     mont.rotation.y = azar() * Math.PI * 2;
     grupo.add(mont);
   }
@@ -68,10 +67,10 @@ export function construirCordilleraSeguraV3(grupo, definicion, texturaRoca, azar
     const cx = calcularCentroCarreteraUnico(definicion.id, z);
     for (const lado of [-1, 1]) {
       for (let capa = 0; capa < 2; capa += 1) {
-        const zCand = z + (azar() - 0.5) * 22;
-        const radio = capa === 0 ? 15 + azar() * 14 : 26 + azar() * 20;
-        const alto = capa === 0 ? 28 + azar() * 28 : 52 + azar() * 44;
-        const distExtra = capa === 0 ? 24 + azar() * 22 : 60 + azar() * 52;
+        const zCand = z + (azar() - 0.5) * 20;
+        const radio = capa === 0 ? 15 + azar() * 13 : 26 + azar() * 19;
+        const alto = capa === 0 ? 28 + azar() * 26 : 52 + azar() * 42;
+        const distExtra = capa === 0 ? 28 + azar() * 22 : 64 + azar() * 52;
         const xCand = cx + lado * (radio + distExtra);
         if (!esPosicionSeguraParaMontana(definicion.id, xCand, zCand, radio)) {
           continue;
@@ -121,20 +120,23 @@ export function construirBosqueSeguroV3(grupo, definicion, azar, registrarRecurs
   const geoHojaPalma = esPalmera ? registrarRecurso(new THREE.BoxGeometry(0.55, 0.12, 2.5)) : null;
 
   const pasoZ = esTropical ? 14 : 20;
+  const perfil = obtenerPerfilRutaUnico(definicion.id);
   for (let z = 30; z >= -(largo + 50); z -= pasoZ) {
-    const cx = calcularCentroCarreteraUnico(definicion.id, z);
-    const anchoMitad = calcularAnchoCarreteraUnico(definicion.id, z) * 0.5;
-    const perfil = obtenerPerfilRutaUnico(definicion.id);
-    if (z <= perfil.puente.zInicio + 12 && z >= perfil.puente.zFin - 12) {
+    if (z <= perfil.puente.zInicio + 14 && z >= perfil.puente.zFin - 14) {
       continue;
     }
+    const cx = calcularCentroCarreteraUnico(definicion.id, z);
+    const anchoMitad = calcularAnchoCarreteraUnico(definicion.id, z) * 0.5;
+    const yRoad = calcularAlturaCarreteraUnico(definicion.id, z);
+    const margenTalud = 3.0 + yRoad * 1.65;
     for (const lado of [-1, 1]) {
       const zA = z + (azar() - 0.5) * 10;
-      const dist = anchoMitad + 6.5 + azar() * 24;
+      const puestoCerca = perfil.puestosZ.some((zp) => Math.abs(zA - zp) < 18);
+      const dist = anchoMitad + margenTalud + (puestoCerca ? 12 : 4.5) + azar() * 24;
       const xA = cx + lado * dist;
       const enAtajo = perfil.atajos.some((at) => {
-        if (zA > at.zInicio + 4 || zA < at.zFin - 4) return false;
-        return Math.abs(xA - calcularCentroAtajo(definicion.id, at, zA)) < at.ancho * 0.5 + 3.5;
+        if (zA > at.zInicio + 6 || zA < at.zFin - 6) return false;
+        return Math.abs(xA - calcularCentroAtajo(definicion.id, at, zA)) < at.ancho * 0.5 + 5.5;
       });
       if (enAtajo) {
         continue;
@@ -170,24 +172,39 @@ export function construirBosqueSeguroV3(grupo, definicion, azar, registrarRecurs
 
 export function construirTaludesYAtajosV3(grupo, definicion, registrarRecurso, vincularTexturaGoldSrc) {
   const perfil = obtenerPerfilRutaUnico(definicion.id);
+  const claveTalud = definicion.clima === 'helado'
+    ? 'nieve'
+    : definicion.clima === 'dorado'
+      ? 'arenaDunas'
+      : definicion.clima === 'caverna'
+        ? 'piedraInca'
+        : 'rocaCanon';
+  const colorTalud = definicion.clima === 'helado'
+    ? 0xdbeafe
+    : definicion.clima === 'dorado'
+      ? 0xd9a85b
+      : definicion.rocaColores[0] || 0x78553a;
+
   const matTalud = vincularTexturaGoldSrc(
-    registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: definicion.rocaColores[0] || 0x78553a, side: THREE.DoubleSide })),
-    definicion.clima === 'caverna' ? 'rocaMinaCristal' : 'rocaCanon',
+    registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: colorTalud, side: THREE.DoubleSide })),
+    claveTalud,
     { repetirX: 2, repetirY: 28 }
   );
 
-  const pasosPre = Math.max(48, Math.round(Math.abs(perfil.puente.zInicio - 12) / 5));
+  const pasosPre = Math.max(64, Math.round(Math.abs(perfil.puente.zInicio - 14) / 4));
   const taludPre = new THREE.Mesh(
-    registrarRecurso(crearGeometriaTaludLateral(definicion.id, 14, perfil.puente.zInicio, pasosPre, -14)),
+    registrarRecurso(crearGeometriaTaludLateral(definicion.id, 14, perfil.puente.zInicio, pasosPre)),
     matTalud
   );
+  taludPre.receiveShadow = true;
   grupo.add(taludPre);
 
-  const pasosPost = Math.max(64, Math.round(Math.abs(-perfil.largo - 16 - perfil.puente.zFin) / 5));
+  const pasosPost = Math.max(96, Math.round(Math.abs(-perfil.largo - 16 - perfil.puente.zFin) / 4));
   const taludPost = new THREE.Mesh(
-    registrarRecurso(crearGeometriaTaludLateral(definicion.id, perfil.puente.zFin, -perfil.largo - 16, pasosPost, -14)),
+    registrarRecurso(crearGeometriaTaludLateral(definicion.id, perfil.puente.zFin, -perfil.largo - 16, pasosPost)),
     matTalud
   );
+  taludPost.receiveShadow = true;
   grupo.add(taludPost);
 
   const matBaliza = registrarRecurso(GoldSrcMaterialFactory.crearMaterialAutoiluminado({ color: 0xfbbf24 }));
@@ -195,25 +212,25 @@ export function construirTaludesYAtajosV3(grupo, definicion, registrarRecurso, v
 
   for (const atajo of perfil.atajos) {
     const matAtajo = vincularTexturaGoldSrc(
-      registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xb08968 })),
+      registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xb08968, side: THREE.DoubleSide })),
       atajo.textura || 'trocha',
       { repetirX: 1, repetirY: 16 }
     );
     const mallaAtajo = new THREE.Mesh(
-      registrarRecurso(crearGeometriaAtajoSecreto(definicion.id, atajo, 44)),
+      registrarRecurso(crearGeometriaAtajoSecreto(definicion.id, atajo, 48)),
       matAtajo
     );
     mallaAtajo.receiveShadow = true;
     grupo.add(mallaAtajo);
 
-    for (const zMarco of [atajo.zInicio - 4, atajo.zFin + 4]) {
+    for (const zMarco of [atajo.zInicio - 5, atajo.zFin + 5]) {
       const cxA = calcularCentroAtajo(definicion.id, atajo, zMarco);
       const yA = calcularAlturaCarreteraUnico(definicion.id, zMarco);
       for (const s of [-1, 1]) {
-        const p = new THREE.Mesh(registrarRecurso(new THREE.CylinderGeometry(0.14, 0.18, 2.6, 6)), matPoste);
-        p.position.set(cxA + s * (atajo.ancho * 0.5 + 0.4), yA + 1.3, zMarco);
-        const l = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(0.36, 0.36, 0.36)), matBaliza);
-        l.position.set(cxA + s * (atajo.ancho * 0.5 + 0.4), yA + 2.75, zMarco);
+        const p = new THREE.Mesh(registrarRecurso(new THREE.CylinderGeometry(0.14, 0.18, 2.4, 6)), matPoste);
+        p.position.set(cxA + s * (atajo.ancho * 0.5 + 0.35), yA + 1.2, zMarco);
+        const l = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(0.34, 0.34, 0.34)), matBaliza);
+        l.position.set(cxA + s * (atajo.ancho * 0.5 + 0.35), yA + 2.55, zMarco);
         grupo.add(p, l);
       }
     }
@@ -223,9 +240,32 @@ export function construirTaludesYAtajosV3(grupo, definicion, registrarRecurso, v
   for (const zb of perfil.baches) {
     const cx = calcularCentroCarreteraUnico(definicion.id, zb);
     const yb = calcularAlturaCarreteraUnico(definicion.id, zb);
-    const bache = new THREE.Mesh(registrarRecurso(new THREE.CylinderGeometry(1.55, 1.35, 0.08, 8)), matBache);
-    bache.position.set(cx + ((Math.abs(zb) % 3) - 1) * 1.4, yb + 0.08, zb);
+    const bache = new THREE.Mesh(registrarRecurso(new THREE.CylinderGeometry(1.45, 1.25, 0.08, 8)), matBache);
+    bache.position.set(cx + ((Math.abs(zb) % 3) - 1) * 1.35, yb + 0.08, zb);
     grupo.add(bache);
+  }
+
+  const matAnimita = registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xa47148 }));
+  const matTechoAnim = registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xb91c1c }));
+  const matVelaAnim = registrarRecurso(GoldSrcMaterialFactory.crearMaterialAutoiluminado({ color: 0xfde047 }));
+  for (const prec of perfil.precipicios) {
+    for (let za = prec.zInicio - 12; za >= prec.zFin + 12; za -= 55) {
+      const cxP = calcularCentroCarreteraUnico(definicion.id, za);
+      const anchoM = calcularAnchoCarreteraUnico(definicion.id, za) * 0.5;
+      const ya = calcularAlturaCarreteraUnico(definicion.id, za);
+      const ax = cxP + prec.lado * (anchoM + 0.9);
+      const an = new THREE.Group();
+      const base = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(0.65, 0.72, 0.55)), matAnimita);
+      base.position.y = 0.36;
+      const techo = new THREE.Mesh(registrarRecurso(new THREE.ConeGeometry(0.54, 0.36, 4)), matTechoAnim);
+      techo.position.y = 0.88;
+      techo.rotation.y = Math.PI * 0.25;
+      const vela = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(0.12, 0.22, 0.12)), matVelaAnim);
+      vela.position.set(0, 0.18, 0.34);
+      an.add(base, techo, vela);
+      an.position.set(ax, ya, za);
+      grupo.add(an);
+    }
   }
 }
 
@@ -243,6 +283,7 @@ export function construirAlpacaDetalladaV3(registrarRecurso, materialAguayo = nu
   const manta = new THREE.Mesh(reg(new THREE.BoxGeometry(0.66, 0.22, 0.52)), matManta);
   manta.position.set(0, 0.96, -0.02);
   const cuello = new THREE.Mesh(reg(new THREE.BoxGeometry(0.26, 0.62, 0.26)), matLana);
+  cuello.name = 'cuello_alpaca';
   cuello.position.set(0, 1.32, 0.44);
   const cabeza = new THREE.Mesh(reg(new THREE.BoxGeometry(0.28, 0.26, 0.30)), matLana);
   cabeza.position.set(0, 1.66, 0.52);

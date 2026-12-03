@@ -1,0 +1,12 @@
+node_modules/
+__pycache__/
+*.pyc
+.agent_cache/
+.myrmex/
+.vscode/
+.DS_Store
+Thumbs.db
+*.zip
+*.log
+*.tmp
+exports/*.webm

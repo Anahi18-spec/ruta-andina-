@@ -392,7 +392,9 @@ const PESOS_EVENTO_POR_BIOMA = Object.freeze({
   'mina-subterranea': Object.freeze({ huaico: 0.15, sismo: 0.65, paro_comunal: 0.15, cruce_alpacas: 0.05 }),
   'pueblo-en-fiesta': Object.freeze({ huaico: 0.1, sismo: 0.15, paro_comunal: 0.45, cruce_alpacas: 0.3 }),
   'ruta-del-tren': Object.freeze({ huaico: 0.2, sismo: 0.25, paro_comunal: 0.35, cruce_alpacas: 0.2 }),
-  'cumbre-volcanica': Object.freeze({ huaico: 0.15, sismo: 0.65, paro_comunal: 0.05, cruce_alpacas: 0.15 })
+  'cumbre-volcanica': Object.freeze({ huaico: 0.15, sismo: 0.65, paro_comunal: 0.05, cruce_alpacas: 0.15 }),
+  'abra-de-ticlio': Object.freeze({ huaico: 0.2, sismo: 0.45, paro_comunal: 0.1, cruce_alpacas: 0.25 }),
+  'espejo-del-titicaca': Object.freeze({ huaico: 0.35, sismo: 0.2, paro_comunal: 0.2, cruce_alpacas: 0.25 })
 });
 
 const REGIONES_BIOMA = Object.freeze({
@@ -405,7 +407,9 @@ const REGIONES_BIOMA = Object.freeze({
   'mina-subterranea': 'Socavon Cerro de Pasco',
   'pueblo-en-fiesta': 'Plaza de Huancayo',
   'ruta-del-tren': 'Cruce La Oroya',
-  'cumbre-volcanica': 'Ladera del Misti'
+  'cumbre-volcanica': 'Ladera del Misti',
+  'abra-de-ticlio': 'Abra de Ticlio (4,818 msnm)',
+  'espejo-del-titicaca': 'Calzada del Titicaca'
 });
 
 export class DynamicEventsEngine {

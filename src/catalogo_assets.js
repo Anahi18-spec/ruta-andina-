@@ -85,6 +85,8 @@ export const RUTAS_ASSETS_UI = Object.freeze({
     'pueblo-en-fiesta': './assets/ui/mapas/pueblo-en-fiesta.png',
     'ruta-del-tren': './assets/ui/mapas/ruta-del-tren.png',
     'cumbre-volcanica': './assets/ui/mapas/cumbre-volcanica.png',
+    'abra-de-ticlio': './assets/ui/mapas/abra-de-ticlio.png',
+    'espejo-del-titicaca': './assets/ui/mapas/espejo-del-titicaca.png',
     'valle-del-condor_icono': './assets/ui/mapas/valle-del-condor_icono.png',
     'puente-del-abismo_icono': './assets/ui/mapas/puente-del-abismo_icono.png',
     'nevado-huascaran_icono': './assets/ui/mapas/nevado-huascaran_icono.png',
@@ -94,7 +96,9 @@ export const RUTAS_ASSETS_UI = Object.freeze({
     'mina-subterranea_icono': './assets/ui/mapas/mina-subterranea_icono.png',
     'pueblo-en-fiesta_icono': './assets/ui/mapas/pueblo-en-fiesta_icono.png',
     'ruta-del-tren_icono': './assets/ui/mapas/ruta-del-tren_icono.png',
-    'cumbre-volcanica_icono': './assets/ui/mapas/cumbre-volcanica_icono.png'
+    'cumbre-volcanica_icono': './assets/ui/mapas/cumbre-volcanica_icono.png',
+    'abra-de-ticlio_icono': './assets/ui/mapas/abra-de-ticlio_icono.png',
+    'espejo-del-titicaca_icono': './assets/ui/mapas/espejo-del-titicaca_icono.png'
   }),
   logros: Object.freeze({
     'primer-sueldo': './assets/ui/logros/logro_primer-sueldo.png',
@@ -247,6 +251,7 @@ export const RUTAS_ASSETS_UI = Object.freeze({
   modelos3D: Object.freeze({
     repartidor: './assets/models/repartidor.glb',
     llamaAndina: './assets/models/llama_andina.glb',
+    alpacaAndina: './assets/models/alpaca_andina.glb',
     perroPastor: './assets/models/perro_pastor.glb',
     peatonAndino: './assets/models/peaton_andino.glb',
     sombreroAndino: './assets/models/sombrero_andino.glb',

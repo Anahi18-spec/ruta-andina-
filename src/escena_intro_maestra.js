@@ -18,7 +18,7 @@ function aplicarTexturaAsync(material, clave, repetirX = 1, repetirY = 1) {
     .catch(() => {});
 }
 
-function hidratarGLBEnGrupo(contenedor, fallback, claveModelo, opciones = {}) {
+function hidratarExtraGLB(contenedor, fallback, claveModelo, opciones = {}) {
   if (!catalogoAssets || typeof catalogoAssets.cargarModeloGLBGoldSrc !== 'function') {
     return;
   }
@@ -32,12 +32,6 @@ function hidratarGLBEnGrupo(contenedor, fallback, claveModelo, opciones = {}) {
       if (typeof opciones.escala === 'number') {
         modelo.scale.setScalar(opciones.escala);
       }
-      if (typeof opciones.rotY === 'number') {
-        modelo.rotation.y = opciones.rotY;
-      }
-      if (typeof opciones.offsetY === 'number') {
-        modelo.position.y = opciones.offsetY;
-      }
       GoldSrcMaterialFactory.aplicarPoliticaEscena(modelo);
       if (fallback) {
         fallback.visible = false;
@@ -45,9 +39,7 @@ function hidratarGLBEnGrupo(contenedor, fallback, claveModelo, opciones = {}) {
       contenedor.add(modelo);
       if (opciones.mixers && Array.isArray(res.animaciones) && res.animaciones.length > 0) {
         const mixer = new THREE.AnimationMixer(modelo);
-        const clip =
-          res.animaciones.find((c) => c.name === opciones.animacion) ||
-          res.animaciones[0];
+        const clip = res.animaciones.find((c) => c.name === opciones.animacion) || res.animaciones[0];
         if (clip) {
           mixer.clipAction(clip).play();
           opciones.mixers.push(mixer);
@@ -58,8 +50,8 @@ function hidratarGLBEnGrupo(contenedor, fallback, claveModelo, opciones = {}) {
 }
 
 export function construirEscenarioIntroMaestro(contexto, registrarObjeto) {
-  const raiz = new THREE.Group();
-  raiz.name = 'escena_intro_maestra_goldsrc';
+  const raizEscena = new THREE.Group();
+  raizEscena.name = 'escena_intro_maestra_goldsrc';
   const mixers = [];
   const particulasHumo = [];
 
@@ -75,26 +67,26 @@ export function construirEscenarioIntroMaestro(contexto, registrarObjeto) {
   });
   aplicarTexturaAsync(matCielo, 'cieloAndino', 1, 1);
   const cielo = new THREE.Mesh(new THREE.SphereGeometry(260, 18, 12), matCielo);
-  raiz.add(cielo);
+  raizEscena.add(cielo);
 
   const matTerreno = GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x5c7438 });
   aplicarTexturaAsync(matTerreno, 'terrenoPasto', 24, 24);
   const terreno = new THREE.Mesh(new THREE.PlaneGeometry(340, 340, 16, 16), matTerreno);
   terreno.rotation.x = -Math.PI * 0.5;
   terreno.receiveShadow = true;
-  raiz.add(terreno);
+  raizEscena.add(terreno);
 
   const matTrocha = GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x8f6b47 });
   aplicarTexturaAsync(matTrocha, 'trocha', 2, 16);
   const camino = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 120), matTrocha);
   camino.rotation.x = -Math.PI * 0.5;
   camino.position.set(3.2, 0.04, -36);
-  raiz.add(camino);
+  raizEscena.add(camino);
 
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(10.5, 14), matTrocha);
   plaza.rotation.x = -Math.PI * 0.5;
   plaza.position.set(0.4, 0.03, 1.5);
-  raiz.add(plaza);
+  raizEscena.add(plaza);
 
   const matPiedra = GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x78716c });
   aplicarTexturaAsync(matPiedra, 'piedraInca', 3, 1);
@@ -106,7 +98,7 @@ export function construirEscenarioIntroMaestro(contexto, registrarObjeto) {
   for (const [cx, cy, cz, sx, sy, sz] of cercos) {
     const muro = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), matPiedra);
     muro.position.set(cx, cy, cz);
-    raiz.add(muro);
+    raizEscena.add(muro);
   }
 
   const matRoca = GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x6b5142 });
@@ -127,7 +119,7 @@ export function construirEscenarioIntroMaestro(contexto, registrarObjeto) {
     mont.add(base, cima);
     mont.position.set(Math.cos(ang) * radioDist, -0.5, Math.sin(ang) * radioDist);
     mont.rotation.y = i * 0.7;
-    raiz.add(mont);
+    raizEscena.add(mont);
   }
 
   const matFollaje = GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x4d7c0f });
@@ -148,7 +140,7 @@ export function construirEscenarioIntroMaestro(contexto, registrarObjeto) {
     arb.add(t, c1, c2);
     arb.position.set(ax, 0, az);
     arb.scale.setScalar(0.85 + (i % 3) * 0.22);
-    raiz.add(arb);
+    raizEscena.add(arb);
   }
 
   const choza = new THREE.Group();
@@ -165,35 +157,23 @@ export function construirEscenarioIntroMaestro(contexto, registrarObjeto) {
   chozaFallback.add(paredes, techo);
   choza.add(chozaFallback);
   choza.position.set(-2.2, 0, 0);
-  raiz.add(choza);
-  hidratarGLBEnGrupo(choza, chozaFallback, 'casaNivel1', { escala: 1.0 });
+  raizEscena.add(choza);
 
-  const animita = new THREE.Group();
-  const animitaFb = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.9, 0.7), matAdobe);
-  animitaFb.position.y = 0.45;
-  animita.add(animitaFb);
-  animita.position.set(6.8, 0, 4.2);
-  animita.rotation.y = -0.4;
-  raiz.add(animita);
-  hidratarGLBEnGrupo(animita, animitaFb, 'animitaAndina', { escala: 1.0 });
-
-  const llama = new THREE.Group();
-  const llamaFb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.9, 1.0), GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xf1e8d6 }));
-  llamaFb.position.y = 0.75;
-  llama.add(llamaFb);
-  llama.position.set(-6.4, 0, 4.4);
-  llama.rotation.y = 0.7;
-  raiz.add(llama);
-  hidratarGLBEnGrupo(llama, llamaFb, 'alpacaAndina', { escala: 1.0, mixers, animacion: 'Idle' });
+  const animitaFallback = new THREE.Group();
+  animitaFallback.position.set(-5.2, 0, 4.4);
+  const baseAnimita = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.72, 0.56), matAdobe);
+  baseAnimita.position.y = 0.36;
+  animitaFallback.add(baseAnimita);
+  raizEscena.add(animitaFallback);
 
   const perro = new THREE.Group();
   const perroFb = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.45, 0.7), GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x8d5524 }));
   perroFb.position.y = 0.3;
   perro.add(perroFb);
-  perro.position.set(-4.6, 0, 5.2);
+  perro.position.set(-4.2, 0, 5.4);
   perro.rotation.y = 1.1;
-  raiz.add(perro);
-  hidratarGLBEnGrupo(perro, perroFb, 'perroPastor', { escala: 1.0, mixers, animacion: 'Idle' });
+  raizEscena.add(perro);
+  hidratarExtraGLB(perro, perroFb, 'perroPastor', { escala: 1.0, mixers, animacion: 'Idle' });
 
   const fogata = new THREE.Group();
   const matLena = GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x3d2314 });
@@ -208,7 +188,7 @@ export function construirEscenarioIntroMaestro(contexto, registrarObjeto) {
   llamaFuego.position.y = 0.46;
   fogata.add(lena1, lena2, llamaFuego);
   fogata.position.set(0.6, 0, 2.6);
-  raiz.add(fogata);
+  raizEscena.add(fogata);
 
   const matHumo = GoldSrcMaterialFactory.crearMaterialAutoiluminado({
     color: 0xd6d3d1,
@@ -218,64 +198,72 @@ export function construirEscenarioIntroMaestro(contexto, registrarObjeto) {
   for (let i = 0; i < 8; i += 1) {
     const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), matHumo);
     puff.position.set(0.6, 0.9 + i * 0.55, 2.6);
-    raiz.add(puff);
+    raizEscena.add(puff);
     particulasHumo.push({ mesh: puff, fase: i / 8 });
   }
 
+  const cartel = new THREE.Group();
   const matCartel = GoldSrcMaterialFactory.crearMaterialAutoiluminado({ color: 0xfef08a, side: THREE.DoubleSide });
   aplicarTexturaAsync(matCartel, 'cartelSeBusca', 1, 1);
-  const cartel = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.68, 0.04), matCartel);
+  const cartelFallback = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.68, 0.04), matCartel);
+  cartel.add(cartelFallback);
   cartel.position.set(-14, 6.2, 12);
-  raiz.add(cartel);
+  raizEscena.add(cartel);
 
   const repartidor = new THREE.Group();
-  const repFb = new THREE.Group();
+  const repartidorFallback = new THREE.Group();
   const matPoncho = GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xc1121f });
   aplicarTexturaAsync(matPoncho, 'aguayo', 1, 1);
   const cuerpo = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.15, 6), matPoncho);
   cuerpo.position.y = 0.75;
   const cabeza = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xe6b89c }));
   cabeza.position.y = 1.48;
-  repFb.add(cuerpo, cabeza);
+  repartidorFallback.add(cuerpo, cabeza);
   const sombrero = new THREE.Group();
-  const sombFb = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.36, 0.16, 8), GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x78350f }));
-  sombrero.add(sombFb);
+  const sombreroFallback = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.36, 0.16, 8), GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x78350f }));
+  sombrero.add(sombreroFallback);
   sombrero.position.y = 1.72;
   sombrero.visible = false;
-  repartidor.add(repFb, sombrero);
+  repartidor.add(repartidorFallback, sombrero);
   repartidor.position.set(-1.6, 0, 2.8);
-  raiz.add(repartidor);
-  hidratarGLBEnGrupo(repartidor, repFb, 'repartidor', { escala: 1.0, mixers, animacion: 'Walk' });
-  hidratarGLBEnGrupo(sombrero, sombFb, 'sombreroAndino', { escala: 1.0 });
+  raizEscena.add(repartidor);
 
   const camioneta = new THREE.Group();
-  const camFb = new THREE.Group();
+  const camionetaFallback = new THREE.Group();
   const cabina = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.35, 1.7), GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xd90429 }));
   cabina.position.set(0, 1.05, 0.85);
   const tolva = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.72, 2.1), GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x8d5524 }));
   tolva.position.set(0, 0.76, -0.95);
-  camFb.add(cabina, tolva);
-  camioneta.add(camFb);
+  camionetaFallback.add(cabina, tolva);
+  camioneta.add(camionetaFallback);
   camioneta.position.set(3.2, 0, 0.5);
   camioneta.rotation.y = Math.PI;
-  raiz.add(camioneta);
-  hidratarGLBEnGrupo(camioneta, camFb, 'la-chatita', { escala: 1.0 });
+  raizEscena.add(camioneta);
 
   const luzHemi = new THREE.HemisphereLight(0xfef3c7, 0x453528, 1.05);
   const luzSol = new THREE.DirectionalLight(0xfff1d0, 1.45);
   luzSol.position.set(22, 34, 20);
   const luzFogata = new THREE.PointLight(0xff7b00, 2.2, 14);
   luzFogata.position.set(0.6, 1.15, 2.6);
-  raiz.add(luzHemi, luzSol, luzFogata);
+  raizEscena.add(luzHemi, luzSol, luzFogata);
 
   if (typeof registrarObjeto === 'function') {
-    registrarObjeto(raiz, contexto && contexto.scene);
+    registrarObjeto(raizEscena, contexto && contexto.scene);
   } else if (contexto && contexto.scene) {
-    contexto.scene.add(raiz);
+    contexto.scene.add(raizEscena);
   }
 
   return {
-    actores: { choza, fogata, cartel, repartidor, sombrero, camioneta, llama, perro, animita },
+    raizEscena,
+    actores: { choza, fogata, cartel, repartidor, sombrero, camioneta },
+    fallbacks: {
+      chozaFallback,
+      cartelFallback,
+      repartidorFallback,
+      sombreroFallback,
+      camionetaFallback,
+      animitaFallback
+    },
     luzFogata,
     mixers,
     particulasHumo,
@@ -302,8 +290,7 @@ export function actualizarEscenarioIntroMaestro(estadoIntro, dt) {
         0.85 + h,
         2.6 + Math.cos(item.fase * 4.2) * 0.25
       );
-      const esc = 0.65 + item.fase * 1.45;
-      item.mesh.scale.setScalar(esc);
+      item.mesh.scale.setScalar(0.65 + item.fase * 1.45);
     }
   }
   if (estadoIntro.llamaFuego) {

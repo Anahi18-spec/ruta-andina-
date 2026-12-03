@@ -1,4 +1,25 @@
 import * as THREE from 'three';
+import {
+  LARGO_CARRETERA_MAESTRO,
+  PERFILES_RUTA_UNICOS,
+  NUEVOS_MAPAS_EXTRA_DEFINICIONES,
+  obtenerPerfilRutaUnico,
+  obtenerLargoMapaUnico,
+  calcularCentroCarreteraUnico,
+  calcularAlturaCarreteraUnico,
+  calcularAnchoCarreteraUnico,
+  calcularPendienteCarreteraUnico,
+  evaluarAtajoEn as evaluarAtajoUnicoV3,
+  evaluarBacheEn as evaluarBacheUnicoV3,
+  crearGeometriaCarreteraConTalud,
+  generarDistribucionObstaculosJustos
+} from './diseno_mapas_unicos.js';
+import {
+  construirCordilleraSeguraV3,
+  construirBosqueSeguroV3,
+  construirTaludesYAtajosV3,
+  construirAlpacaDetalladaV3
+} from './escenario_helper_v3.js';
 import { crearCajaAABB } from './colisiones.js';
 import { GoldSrcMaterialFactory } from './goldsrc.js';
 import { RUTAS_ASSETS_UI, catalogoAssets } from './catalogo_assets.js';
@@ -13,7 +34,7 @@ import {
 export const TEXTURAS_GOLDSRC_ESCENARIO = Object.freeze(Object.keys(RUTAS_ASSETS_UI.texturas3D));
 
 export const ANCHO_CARRETERA = 8;
-export const LARGO_CARRETERA = 760;
+export const LARGO_CARRETERA = LARGO_CARRETERA_MAESTRO;
 export const PUENTE = { zInicio: -320, zFin: -380 };
 export const ZONA_EXCLUSION_PUESTO_M = 22;
 export const ZONA_EXCLUSION_ESTRUCTURA_M = 30;
@@ -40,6 +61,8 @@ const COLOR_COMPLETADO = 0x10b981;
 const DIMENSIONES_OBSTACULO = {
   roca: { radio: 1.08, ancho: 2.1, largo: 2.1, alto: 1.65 },
   barril: { radio: 0.52, ancho: 1.0, largo: 1.0, alto: 1.18 },
+  fardo: { radio: 0.85, ancho: 1.55, largo: 1.25, alto: 1.15 },
+  valla: { radio: 1.25, ancho: 2.6, largo: 0.65, alto: 1.18 },
   tronco: { radio: 1.8, ancho: 3.6, largo: 0.96, alto: 0.96 },
   barrera: { radio: 1.6, ancho: 3.2, largo: 0.72, alto: 1.25 },
   peaton: { radio: 0.55, ancho: 0.85, largo: 0.85, alto: 1.75 },
@@ -96,20 +119,22 @@ function resolverClavesTexturaBioma(definicion) {
     : definicion && definicion.estrellas
       ? 'cieloNoche'
       : 'cieloAndino';
-  const terreno = clima === 'helado'
-    ? 'nieve'
-    : clima === 'dorado'
-      ? 'arenaDunas'
-      : clima === 'lluvia'
-        ? 'lodoSelva'
-        : clima === 'caverna'
-          ? 'rocaMinaCristal'
-          : clima === 'volcanico'
-            ? 'rocaCanon'
-            : 'terrenoPasto';
+  const terreno = definicion && definicion.id === 'espejo-del-titicaca'
+    ? 'rioAgua'
+    : clima === 'helado'
+      ? 'nieve'
+      : clima === 'dorado'
+        ? 'arenaDunas'
+        : clima === 'lluvia'
+          ? 'lodoSelva'
+          : clima === 'caverna'
+            ? 'rocaMinaCristal'
+            : clima === 'volcanico'
+              ? 'rocaCanon'
+              : 'terrenoPasto';
   const roca = clima === 'caverna' ? 'rocaMinaCristal' : 'rocaCanon';
   const rio = clima === 'volcanico' ? 'lavaVolcan' : 'rioAgua';
-  const asfalto = (clima === 'ventoso' || clima === 'lluvia' || clima === 'dorado' || clima === 'caverna')
+  const asfalto = (clima === 'lluvia' || clima === 'dorado')
     ? 'trocha'
     : 'asfalto';
   const tipoPuente = definicion && definicion.puente ? definicion.puente.tipo : 'colgante';
@@ -740,83 +765,11 @@ function crearCartelInteractivo(texto, registrar) {
 }
 
 function calcularCentroCarreteraMapa(mapa, z) {
-  const puente = mapa.puente;
-  const inicioPre = -16;
-  const finPre = puente.zInicio + 18;
-  let base = 0;
-  let envolventeTramo = 0;
-
-  if (z < inicioPre && z > finPre) {
-    const t = limitar((inicioPre - z) / (inicioPre - finPre), 0, 1);
-    envolventeTramo = Math.pow(Math.sin(t * Math.PI), 2);
-    base = envolventeTramo * mapa.amplitudPre * Math.sin(t * Math.PI * mapa.frecuenciaPre);
-  } else {
-    const inicioPost = puente.zFin - 18;
-    const finPost = -LARGO_CARRETERA + 8;
-    if (z < inicioPost && z > finPost) {
-      const t = limitar((inicioPost - z) / (inicioPost - finPost), 0, 1);
-      envolventeTramo = Math.pow(Math.sin(t * Math.PI), 2);
-      base = envolventeTramo * mapa.amplitudPost * Math.sin(t * Math.PI * mapa.frecuenciaPost + mapa.fasePost);
-    }
-  }
-
-  let extra = 0;
-  if (envolventeTramo > 0 && Array.isArray(mapa.curvasEspecificas)) {
-    for (const curva of mapa.curvasEspecificas) {
-      if (z < curva.zInicio && z > curva.zFin) {
-        const u = limitar((curva.zInicio - z) / (curva.zInicio - curva.zFin), 0, 1);
-        const env = Math.pow(Math.sin(u * Math.PI), 2);
-        const dir = curva.direccion || 1;
-        const amp = curva.amplitud || 10;
-        if (curva.tipo === 'horquilla') {
-          extra += env * dir * amp * (0.68 + 0.32 * Math.sin(u * Math.PI));
-        } else if (curva.tipo === 'ese') {
-          extra += env * dir * amp * Math.sin(u * Math.PI * 2 * (curva.ciclos || 1));
-        } else {
-          extra += env * dir * amp;
-        }
-      }
-    }
-  }
-
-  const amortiguadorPuente = envolventeTramo > 0 ? Math.min(1, envolventeTramo * 2.4) : 0;
-  return limitar(base + extra * amortiguadorPuente, -18.5, 18.5);
+  return calcularCentroCarreteraUnico(mapa && mapa.id ? mapa.id : 'valle-del-condor', z);
 }
 
 function calcularElevacionBaseMapa(mapa, z) {
-  if (!mapa || !Array.isArray(mapa.perfilElevacion) || mapa.perfilElevacion.length === 0) {
-    return 0;
-  }
-  const puente = mapa.puente;
-  if (z >= -14 || z <= -LARGO_CARRETERA + 6) {
-    return 0;
-  }
-  if (puente && z <= puente.zInicio + 14 && z >= puente.zFin - 14) {
-    return 0;
-  }
-  let altura = 0;
-  for (const seg of mapa.perfilElevacion) {
-    if (z < seg.zInicio && z > seg.zFin) {
-      const u = limitar((seg.zInicio - z) / (seg.zInicio - seg.zFin), 0, 1);
-      const alto = Math.max(0, Number(seg.alto) || 0);
-      if (seg.perfil === 'meseta') {
-        if (u < 0.3) {
-          const s = u / 0.3;
-          altura += alto * (0.5 - 0.5 * Math.cos(s * Math.PI));
-        } else if (u <= 0.7) {
-          altura += alto;
-        } else {
-          const s = (u - 0.7) / 0.3;
-          altura += alto * (0.5 + 0.5 * Math.cos(s * Math.PI));
-        }
-      } else if (seg.perfil === 'doble-cresta') {
-        altura += alto * (0.65 * Math.pow(Math.sin(u * Math.PI), 2) + 0.35 * Math.pow(Math.sin(u * Math.PI * 2), 2));
-      } else {
-        altura += alto * Math.pow(Math.sin(u * Math.PI), 2);
-      }
-    }
-  }
-  return Math.max(0, altura);
+  return calcularAlturaCarreteraUnico(mapa && mapa.id ? mapa.id : 'valle-del-condor', z);
 }
 
 function obtenerPrecipicioEn(mapa, z) {
@@ -1096,10 +1049,13 @@ export function validarAntiClippingMapa(definicion) {
 }
 
 function construirPuestosDeMapa(mapa) {
-  return mapa.puestosBase.map(base => {
-    const cx = calcularCentroCarreteraMapa(mapa, base.z);
-    const y = calcularElevacionBaseMapa(mapa, base.z);
-    const x = limitar(cx + base.lado * (ANCHO_CARRETERA * 0.5 + 4.8), -26.5, 26.5);
+  const perfil = obtenerPerfilRutaUnico(mapa && mapa.id);
+  return mapa.puestosBase.map((base, idx) => {
+    const zPuesto = perfil.puestosZ[idx] !== undefined ? perfil.puestosZ[idx] : base.z;
+    const cx = calcularCentroCarreteraUnico(mapa.id, zPuesto);
+    const ancho = calcularAnchoCarreteraUnico(mapa.id, zPuesto);
+    const x = cx + base.lado * (ancho * 0.5 + 4.3);
+    const y = calcularAlturaCarreteraUnico(mapa.id, zPuesto);
     return {
       id: base.id,
       nombre: base.nombre,
@@ -1107,11 +1063,8 @@ function construirPuestosDeMapa(mapa) {
       lado: base.lado,
       x: Number(x.toFixed(2)),
       y: Number(y.toFixed(2)),
-      z: base.z,
-      radio: base.radio || 4.8,
-      bahiaAncho: ANCHO_CARRETERA * 0.5 + 9.4,
-      bahiaLargo: 30,
-      zonaExclusionM: ZONA_EXCLUSION_PUESTO_M
+      z: zPuesto,
+      radio: base.radio || 5.2
     };
   });
 }
@@ -2359,6 +2312,32 @@ const DEFINICIONES_MAPAS = [
   }
 ];
 
+for (const extraMapa of NUEVOS_MAPAS_EXTRA_DEFINICIONES) {
+  if (!DEFINICIONES_MAPAS.some(m => m.id === extraMapa.id)) {
+    DEFINICIONES_MAPAS.push({ ...extraMapa });
+  }
+}
+for (let i = 0; i < DEFINICIONES_MAPAS.length; i += 1) {
+  const defMapa = DEFINICIONES_MAPAS[i];
+  const pUnico = PERFILES_RUTA_UNICOS[defMapa.id];
+  if (pUnico) {
+    const puestosAct = Array.isArray(defMapa.puestosBase)
+      ? defMapa.puestosBase.map((pb, idx) => ({
+          ...pb,
+          z: pUnico.puestosZ[idx] !== undefined ? pUnico.puestosZ[idx] : pb.z
+        }))
+      : defMapa.puestosBase;
+    DEFINICIONES_MAPAS[i] = {
+      ...defMapa,
+      puente: { ...pUnico.puente },
+      largoCarretera: pUnico.largo,
+      historiaCapitulo: pUnico.historiaCapitulo,
+      puestosBase: puestosAct,
+      obstaculos: generarDistribucionObstaculosJustos(defMapa.id, defMapa.semilla || 101)
+    };
+  }
+}
+
 export const MAPAS_DISPONIBLES = DEFINICIONES_MAPAS.map(mapa => ({
   id: mapa.id,
   nombre: mapa.nombre,
@@ -2589,41 +2568,17 @@ export function crearGeneradorTurnoInfinito(semilla = 1337, opciones = {}) {
 let instanciaActiva = null;
 
 function crearGeometriaCintaCarretera(mapa, ancho, zInicio, zFin, pasos, yOffset, usarAlturaRampa) {
-  const posiciones = [];
-  const uvs = [];
-  const indices = [];
-  const mitad = ancho * 0.5;
-  let distanciaAcumulada = 0;
-  let prevX = calcularCentroCarreteraMapa(mapa, zInicio);
-  let prevZ = zInicio;
-
-  for (let i = 0; i <= pasos; i++) {
-    const t = i / pasos;
-    const z = zInicio + (zFin - zInicio) * t;
-    const cx = calcularCentroCarreteraMapa(mapa, z);
-    const yBase = calcularElevacionBaseMapa(mapa, z);
-    const yRampa = usarAlturaRampa ? calcularAlturaRampaMapa(mapa, cx, z).altura : 0;
-    const y = yBase + yRampa + yOffset;
-    if (i > 0) {
-      distanciaAcumulada += Math.hypot(cx - prevX, z - prevZ);
-      prevX = cx;
-      prevZ = z;
-    }
-    const v = distanciaAcumulada / 10;
-    posiciones.push(cx - mitad, y, z, cx + mitad, y, z);
-    uvs.push(0, v, 1, v);
-    if (i < pasos) {
-      const base = i * 2;
-      indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
-    }
-  }
-
-  const geometria = new THREE.BufferGeometry();
-  geometria.setAttribute('position', new THREE.Float32BufferAttribute(posiciones, 3));
-  geometria.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometria.setIndex(indices);
-  geometria.computeVertexNormals();
-  return geometria;
+  const mapaId = mapa && mapa.id ? mapa.id : 'valle-del-condor';
+  const pasosAjustados = Math.max(pasos || 48, Math.round(Math.abs(zFin - zInicio) / 4.5));
+  return crearGeometriaCarreteraConTalud(
+    mapaId,
+    ancho,
+    zInicio,
+    zFin,
+    pasosAjustados,
+    yOffset || 0,
+    usarAlturaRampa ? (cx, z) => calcularAlturaRampaMapa(mapa, cx, z).altura : null
+  );
 }
 
 function crearGeometriaTaludCarretera(mapa, ancho, zInicio, zFin, pasos) {
@@ -2719,66 +2674,16 @@ function calcularCajaRotada(x, z, ancho, largo, alto, rotacionY = 0, yBase = 0) 
   return crearCajaAABB(x, z, anchoEnv, largoEnv, alto, yBase);
 }
 
-function crearLlamaToyBox(materiales, escala, rotY) {
-  const llama = new THREE.Group();
-
-  const cuerpo = new THREE.Mesh(materiales.geoCuerpo, materiales.lana);
-  cuerpo.position.set(0, 0.92, 0);
-  cuerpo.rotation.z = Math.PI / 2;
-  cuerpo.castShadow = true;
-  llama.add(cuerpo);
-
-  const manta = new THREE.Mesh(materiales.geoManta, materiales.aguayo);
-  manta.position.set(0, 0.98, 0);
-  manta.castShadow = true;
-  llama.add(manta);
-
-  const cuelloGrupo = new THREE.Group();
-  cuelloGrupo.position.set(0.42, 1.15, 0);
-
-  const cuello = new THREE.Mesh(materiales.geoCuello, materiales.lana);
-  cuello.position.set(0.08, 0.42, 0);
-  cuello.rotation.z = -0.18;
-  cuello.castShadow = true;
-  cuelloGrupo.add(cuello);
-
-  const cabeza = new THREE.Mesh(materiales.geoCabeza, materiales.lana);
-  cabeza.position.set(0.24, 0.88, 0);
-  cabeza.castShadow = true;
-  cuelloGrupo.add(cabeza);
-
-  const hocico = new THREE.Mesh(materiales.geoHocico, materiales.hocico);
-  hocico.position.set(0.46, 0.83, 0);
-  cuelloGrupo.add(hocico);
-
-  for (const dz of [-0.1, 0.1]) {
-    const oreja = new THREE.Mesh(materiales.geoOreja, materiales.lana);
-    oreja.position.set(0.14, 1.14, dz);
-    oreja.rotation.x = dz * 1.4;
-    cuelloGrupo.add(oreja);
-
-    const ojo = new THREE.Mesh(materiales.geoOjo, materiales.ojo);
-    ojo.position.set(0.35, 0.92, dz * 1.45);
-    cuelloGrupo.add(ojo);
-  }
-  llama.add(cuelloGrupo);
-
-  for (const dx of [-0.36, 0.36]) {
-    for (const dz of [-0.18, 0.18]) {
-      const pata = new THREE.Mesh(materiales.geoPata, materiales.lana);
-      pata.position.set(dx, 0.36, dz);
-      pata.castShadow = true;
-      llama.add(pata);
-    }
-  }
-
-  const cola = new THREE.Mesh(materiales.geoCola, materiales.lana);
-  cola.position.set(-0.58, 1.06, 0);
-  llama.add(cola);
-
-  llama.scale.setScalar(escala);
-  llama.rotation.y = rotY;
-  return { grupo: llama, cuello: cuelloGrupo };
+function crearLlamaToyBox(materiales, escala = 1, rotY = 0) {
+  const llama = construirAlpacaDetalladaV3(
+    x => x,
+    materiales && materiales.aguayo ? materiales.aguayo : null
+  );
+  const escVal = typeof escala === 'number' && Number.isFinite(escala) ? escala : 1;
+  llama.scale.setScalar(escVal);
+  llama.rotation.y = typeof rotY === 'number' && Number.isFinite(rotY) ? rotY : 0;
+  const cuello = llama.getObjectByName('cuello_alpaca') || llama.children[0] || llama;
+  return { grupo: llama, cuello };
 }
 
 function crearSistemaConfeti(x, z, registrar) {
@@ -4133,10 +4038,10 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
             { repetir: false }
           );
           const domoCielo = new THREE.Mesh(
-            registrarRecurso(new THREE.SphereGeometry(980, 24, 16)),
+            registrarRecurso(new THREE.SphereGeometry(2400, 24, 16)),
             materialCielo
           );
-          domoCielo.position.set(0, 35, -LARGO_CARRETERA * 0.5);
+          domoCielo.position.set(0, 40, -obtenerLargoMapaUnico(definicion.id) * 0.5);
           grupo.add(domoCielo);
 
           const luzHemi = new THREE.HemisphereLight(
@@ -4178,7 +4083,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
 
           function agregarPlanoSuelo(zA, zB) {
             const largo = Math.abs(zB - zA);
-            const plano = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(680, largo)), materialSuelo);
+            const plano = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(1100, largo)), materialSuelo);
             plano.rotation.x = -Math.PI / 2;
             plano.position.set(0, 0, (zA + zB) * 0.5);
             plano.receiveShadow = true;
@@ -4186,7 +4091,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
           }
 
           agregarPlanoSuelo(55, puenteActual.zInicio);
-          agregarPlanoSuelo(puenteActual.zFin, -LARGO_CARRETERA - 140);
+          agregarPlanoSuelo(puenteActual.zFin, -(obtenerLargoMapaUnico(definicion.id) + 380));
 
           largoCanon = puenteActual.zInicio - puenteActual.zFin;
           zCanon = (puenteActual.zInicio + puenteActual.zFin) * 0.5;
@@ -4272,33 +4177,23 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
 
           const pasosPre = Math.max(96, Math.round(Math.abs(12 - puenteActual.zInicio) / 2.4));
           const tramoPrevio = new THREE.Mesh(
-            registrarRecurso(crearGeometriaCintaCarretera(definicion, ANCHO_CARRETERA, 12, puenteActual.zInicio, pasosPre, 0.06, false)),
+            registrarRecurso(crearGeometriaCintaCarretera(definicion, 0, 14, puenteActual.zInicio, 120, 0.06, false)),
             materialAsfalto
           );
           tramoPrevio.receiveShadow = true;
           grupo.add(tramoPrevio);
 
-          const taludPrevio = new THREE.Mesh(
-            registrarRecurso(crearGeometriaTaludCarretera(definicion, ANCHO_CARRETERA, 12, puenteActual.zInicio, pasosPre)),
-            materialTalud
-          );
-          taludPrevio.receiveShadow = true;
-          grupo.add(taludPrevio);
+
 
           const pasosPost = Math.max(110, Math.round(Math.abs(puenteActual.zFin - (-LARGO_CARRETERA - 8)) / 2.4));
           const tramoPosterior = new THREE.Mesh(
-            registrarRecurso(crearGeometriaCintaCarretera(definicion, ANCHO_CARRETERA, puenteActual.zFin, -LARGO_CARRETERA - 8, pasosPost, 0.06, false)),
+            registrarRecurso(crearGeometriaCintaCarretera(definicion, 0, puenteActual.zFin, -obtenerLargoMapaUnico(definicion.id) - 16, 220, 0.06, false)),
             materialAsfalto
           );
           tramoPosterior.receiveShadow = true;
           grupo.add(tramoPosterior);
 
-          const taludPosterior = new THREE.Mesh(
-            registrarRecurso(crearGeometriaTaludCarretera(definicion, ANCHO_CARRETERA, puenteActual.zFin, -LARGO_CARRETERA - 8, pasosPost)),
-            materialTalud
-          );
-          taludPosterior.receiveShadow = true;
-          grupo.add(taludPosterior);
+
 
           const texturaHielo = definicion.tramosHielo.length > 0 ? crearTexturaHielo(registrarRecurso) : null;
           if (texturaHielo) {
@@ -4376,6 +4271,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
           );
 
           construirPuente(definicion, largoCanon, zCanon, materialAguayo);
+          construirTaludesYAtajosV3(grupo, definicion, registrarRecurso, vincularTexturaGoldSrc);
 
           const geoBolardo = registrarRecurso(new THREE.CylinderGeometry(0.14, 0.18, 0.95, 8));
           const geoTapaBolardo = registrarRecurso(new THREE.SphereGeometry(0.16, 8, 8));
@@ -4391,7 +4287,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
               emissiveIntensity: definicion.conFaroles ? 0.7 : 0
             })
           );
-          for (let z = 4; z >= -LARGO_CARRETERA; z -= 22) {
+          for (let z = 4; z >= -obtenerLargoMapaUnico(definicion.id); z -= 18) {
             if (z <= puenteActual.zInicio + 4 && z >= puenteActual.zFin - 4) {
               continue;
             }
@@ -4425,9 +4321,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
               grupo.add(tapa);
             }
           }
-          construirAtajos(definicion, materialTalud);
-          construirZonasBaches(definicion);
-          construirAnimitasPrecipicio(definicion);
+
         }
       },
       {
@@ -4684,6 +4578,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       const puenteContenedor = new THREE.Group();
       puenteContenedor.name = 'puente_colgante_contenedor';
       puenteContenedor.add(puenteFallback);
+      puenteContenedor.position.y = 0;
       grupo.add(puenteContenedor);
 
       const geoBaranda = registrarRecurso(new THREE.BoxGeometry(0.24, 0.95, largoCanon + 1));
@@ -4861,184 +4756,11 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
   }
 
   function construirMontanas(definicion, texturaRoca, azar) {
-    const claveRocaMont = definicion.clima === 'caverna' ? 'rocaMinaCristal' : 'rocaCanon';
-    const texturaNieve = crearTexturaNieve(registrarRecurso);
-    const matNieve = vincularTexturaGoldSrc(
-      registrarRecurso(
-        GoldSrcMaterialFactory.crearMaterialDifuso({
-          map: texturaNieve || null,
-          color: texturaNieve ? 0xffffff : 0xf8fafc
-        })
-      ),
-      'nieve',
-      { repetirX: 3, repetirY: 3 }
-    );
-    const materialesMont = definicion.rocaColores.map(hex =>
-      vincularTexturaGoldSrc(
-        registrarRecurso(
-          GoldSrcMaterialFactory.crearMaterialDifuso({
-            map: texturaRoca || null,
-            color: hex
-          })
-        ),
-        claveRocaMont,
-        { repetirX: 2, repetirY: 2 }
-      )
-    );
-
-    const geoBase = registrarRecurso(new THREE.CylinderGeometry(0.68, 1.0, 0.45, 9));
-    const geoMedio = registrarRecurso(new THREE.CylinderGeometry(0.38, 0.72, 0.38, 9));
-    const geoCumbre = registrarRecurso(new THREE.SphereGeometry(0.42, 10, 8));
-
-    function agregarMontanaEscalonada(x, z, radio, alto, conCumbreNevada) {
-      const mont = new THREE.Group();
-      const mat = materialesMont[Math.floor(azar() * materialesMont.length)];
-
-      const nivel1 = new THREE.Mesh(geoBase, mat);
-      nivel1.scale.set(radio, alto, radio);
-      nivel1.position.y = alto * 0.22;
-      mont.add(nivel1);
-
-      const nivel2 = new THREE.Mesh(geoMedio, mat);
-      nivel2.scale.set(radio * 0.92, alto * 0.95, radio * 0.92);
-      nivel2.position.y = alto * 0.56;
-      mont.add(nivel2);
-
-      const cumbre = new THREE.Mesh(geoCumbre, conCumbreNevada ? matNieve : mat);
-      cumbre.scale.set(radio * 0.88, alto * 0.42, radio * 0.88);
-      cumbre.position.y = alto * 0.78;
-      mont.add(cumbre);
-
-      mont.position.set(x, 0, z);
-      mont.rotation.y = azar() * Math.PI * 2;
-      grupo.add(mont);
-    }
-
-    for (const lado of [-1, 1]) {
-      for (let i = 0; i < 32; i++) {
-        const z = 34 - azar() * 386;
-        if (z < puenteActual.zInicio + 24 && z > puenteActual.zFin - 24) {
-          continue;
-        }
-        const radio = 13 + azar() * 19;
-        const alto = 24 + azar() * 36;
-        const x = lado * (radio + 24 + azar() * 48);
-        const nevada = definicion.clima === 'atardecer' || alto > 38;
-        agregarMontanaEscalonada(x, z, radio, alto, nevada);
-      }
-    }
-
-    for (let i = 0; i < 8; i++) {
-      const x = -140 + i * 40 + (azar() - 0.5) * 18;
-      agregarMontanaEscalonada(x, -382, 26 + azar() * 12, 48 + azar() * 24, true);
-    }
+    construirCordilleraSeguraV3(grupo, definicion, texturaRoca, azar, registrarRecurso, vincularTexturaGoldSrc);
   }
 
   function construirArboles(definicion, azar) {
-    if (definicion.tipoVegetacion === 'ninguno') {
-      return;
-    }
-    const esPalmera = definicion.tipoVegetacion === 'palmera';
-    const esTropical = definicion.tipoVegetacion === 'tropical';
-    const matTronco = registrarRecurso(
-      GoldSrcMaterialFactory.crearMaterialDifuso({ color: esPalmera ? 0x9a6b3f : 0x6b4423 })
-    );
-    const matCopas = definicion.arbolColores.map(hex =>
-      vincularTexturaGoldSrc(
-        registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: hex })),
-        'follajeAndino',
-        { repetirX: 1, repetirY: 1 }
-      )
-    );
-    const matNieveCopa = definicion.arbolNevado
-      ? registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xf1f5f9 }))
-      : null;
-
-    const geoTronco = registrarRecurso(new THREE.CylinderGeometry(esPalmera ? 0.18 : 0.26, 0.38, esPalmera ? 5.2 : 2.3, 8));
-    const geoEsfera = registrarRecurso(new THREE.SphereGeometry(1.35, 10, 8));
-    const geoCapsula = registrarRecurso(new THREE.CapsuleGeometry(0.95, 1.35, 6, 10));
-    const geoHojaPalma = esPalmera ? registrarRecurso(new THREE.BoxGeometry(0.55, 0.12, 2.6)) : null;
-
-    const cantidadPorLado = esTropical ? 44 : 28;
-    const entradasArbolGLB = [];
-    for (const lado of [-1, 1]) {
-      for (let i = 0; i < cantidadPorLado; i++) {
-        const z = 22 - azar() * 344;
-        if (z < puenteActual.zInicio + 9 && z > puenteActual.zFin - 9) {
-          continue;
-        }
-        const cx = calcularCentroCarreteraMapa(definicion, z);
-        const distanciaMin = esTropical ? 11.8 : 15.5;
-        const x = cx + lado * (distanciaMin + azar() * 24);
-        const escala = (esTropical ? 1.05 : 0.85) + azar() * 0.7;
-        const arbol = new THREE.Group();
-
-        const tronco = new THREE.Mesh(geoTronco, matTronco);
-        tronco.position.y = esPalmera ? 2.6 : 1.15;
-        if (esPalmera) {
-          tronco.rotation.z = -lado * (0.08 + azar() * 0.14);
-        }
-        tronco.castShadow = true;
-        arbol.add(tronco);
-
-        const matCopa = matCopas[Math.floor(azar() * matCopas.length)];
-        if (esPalmera && geoHojaPalma) {
-          for (let h = 0; h < 6; h++) {
-            const hoja = new THREE.Mesh(geoHojaPalma, matCopa);
-            const ang = (h / 6) * Math.PI * 2;
-            hoja.position.set(Math.cos(ang) * 1.1, 5.1, Math.sin(ang) * 1.1);
-            hoja.rotation.y = -ang + Math.PI * 0.5;
-            hoja.rotation.x = 0.35;
-            hoja.castShadow = true;
-            arbol.add(hoja);
-          }
-        } else if (i % 2 === 0) {
-          const copaA = new THREE.Mesh(geoEsfera, matCopa);
-          copaA.position.set(0, 3.0, 0);
-          copaA.scale.set(esTropical ? 1.45 : 1.15, 0.95, esTropical ? 1.45 : 1.15);
-          copaA.castShadow = true;
-          arbol.add(copaA);
-
-          const copaB = new THREE.Mesh(geoEsfera, matCopas[(i + 1) % matCopas.length]);
-          copaB.position.set(0.6, 3.65, 0.3);
-          copaB.scale.set(0.78, 0.75, 0.78);
-          copaB.castShadow = true;
-          arbol.add(copaB);
-
-          const copaC = new THREE.Mesh(geoEsfera, matCopa);
-          copaC.position.set(-0.55, 3.5, -0.35);
-          copaC.scale.set(0.72, 0.7, 0.72);
-          arbol.add(copaC);
-        } else {
-          const copaCap = new THREE.Mesh(geoCapsula, matCopa);
-          copaCap.position.y = 3.55;
-          copaCap.castShadow = true;
-          arbol.add(copaCap);
-        }
-
-        if (matNieveCopa) {
-          const gorroNieve = new THREE.Mesh(geoEsfera, matNieveCopa);
-          gorroNieve.position.set(0, 4.45, 0);
-          gorroNieve.scale.set(0.68, 0.36, 0.68);
-          arbol.add(gorroNieve);
-        }
-
-        arbol.scale.setScalar(escala);
-        arbol.position.set(x, 0, z);
-        grupo.add(arbol);
-        const submodeloArbol = esPalmera
-          ? (i % 4 === 0 ? 'cactus_sierra' : 'palmera_dunas')
-          : esTropical
-            ? (i % 3 === 0 ? 'palmera_dunas' : 'pino_andino')
-            : i % 5 === 0
-              ? 'cactus_sierra'
-              : i % 3 === 0
-                ? 'ichu_mato'
-                : 'pino_andino';
-        entradasArbolGLB.push({ contenedor: arbol, submodelo: submodeloArbol });
-      }
-    }
-    hidratarArbolesPackGLB(entradasArbolGLB, generacionEscena);
+    construirBosqueSeguroV3(grupo, definicion, azar, registrarRecurso, vincularTexturaGoldSrc);
   }
 
   function construirLlamas(definicion, materialAguayo, azar) {
@@ -5061,7 +4783,12 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: hex }))
     );
 
-    const ubicacionesZ = [-22, -52, -96, -180, -238, -278];
+    const largoLlamas = obtenerLargoMapaUnico(definicion.id);
+    const ubicacionesZ = [];
+    for (let zL = -36; zL > -(largoLlamas - 40); zL -= Math.round(largoLlamas / 12)) {
+      if (zL <= puenteActual.zInicio + 14 && zL >= puenteActual.zFin - 14) continue;
+      ubicacionesZ.push(zL);
+    }
     ubicacionesZ.forEach((z, idx) => {
       const lado = idx % 2 === 0 ? -1 : 1;
       const cx = calcularCentroCarreteraMapa(definicion, z);
@@ -5094,7 +4821,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
     );
     const geoEsfera = registrarRecurso(new THREE.SphereGeometry(1, 12, 10));
 
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 28; i++) {
       const nube = new THREE.Group();
       const bolitas = 4 + (i % 3);
       for (let j = 0; j < bolitas; j++) {
@@ -5104,7 +4831,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         esfera.position.set((j - (bolitas - 1) * 0.5) * 3.6, (azar() - 0.5) * 1.2, (azar() - 0.5) * 2.2);
         nube.add(esfera);
       }
-      nube.position.set(-165 + azar() * 330, 44 + azar() * 22, 24 - azar() * 380);
+      nube.position.set(-220 + azar() * 440, 52 + azar() * 28, 30 - azar() * (obtenerLargoMapaUnico(definicion.id) + 180));
       grupo.add(nube);
       nubes.push({ grupo: nube, velocidad: (1.1 + azar() * 1.4) * definicion.velocidadViento });
     }
@@ -5125,15 +4852,18 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
 
     let lado = 1;
     let contadorLuces = 0;
-    for (let z = -18; z > -LARGO_CARRETERA; z -= 26) {
+    const largoFaroles = obtenerLargoMapaUnico(definicion.id);
+    for (let z = -18; z > -largoFaroles; z -= 28) {
       if (z <= puenteActual.zInicio + 2 && z >= puenteActual.zFin - 2) {
         continue;
       }
-      const cx = calcularCentroCarreteraMapa(definicion, z);
-      const x = cx + lado * (ANCHO_CARRETERA * 0.5 + 1.15);
+      const cx = calcularCentroCarreteraUnico(definicion.id, z);
+      const yF = calcularAlturaCarreteraUnico(definicion.id, z);
+      const anchoF = calcularAnchoCarreteraUnico(definicion.id, z);
+      const x = cx + lado * (anchoF * 0.5 + 1.15);
 
       const farolCont = new THREE.Group();
-      farolCont.position.set(x, 0, z);
+      farolCont.position.set(x, yF, z);
       farolCont.rotation.y = lado > 0 ? Math.PI : 0;
 
       const poste = new THREE.Mesh(geoPoste, matPoste);
@@ -5187,20 +4917,26 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         emissiveIntensity: definicion.conFaroles ? 1.4 : 0.35
       })
     );
-    const matBahia = registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x475569 }));
+    const matBahia = vincularTexturaGoldSrc(
+      registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x64748b })),
+      'piedraInca',
+      { repetirX: 2, repetirY: 2 }
+    );
 
     puestosMapa.forEach((datos, indice) => {
-      const cx = calcularCentroCarreteraMapa(definicion, datos.z);
+      const cx = calcularCentroCarreteraUnico(definicion.id, datos.z);
+      const yP = calcularAlturaCarreteraUnico(definicion.id, datos.z);
 
-      const accesoAncho = Math.abs(datos.x - cx) + datos.radio * 0.6;
-      const acceso = new THREE.Mesh(
-        registrarRecurso(new THREE.PlaneGeometry(accesoAncho, datos.radio * 2.2)),
+      const accesoAncho = Math.abs(datos.x - cx) + datos.radio * 1.45 + 3.2;
+      const altoBaseTerraplen = Math.max(0.45, yP + 0.45);
+      const centroTerraX = (cx + datos.x + datos.lado * 2.2) * 0.5;
+      const terraplen = new THREE.Mesh(
+        registrarRecurso(new THREE.BoxGeometry(accesoAncho, altoBaseTerraplen, datos.radio * 2.6 + 2.4)),
         matBahia
       );
-      acceso.rotation.x = -Math.PI / 2;
-      acceso.position.set((cx + datos.x) * 0.5, 0.045, datos.z);
-      acceso.receiveShadow = true;
-      grupo.add(acceso);
+      terraplen.position.set(centroTerraX, yP - altoBaseTerraplen * 0.5 + 0.05, datos.z);
+      terraplen.receiveShadow = true;
+      grupo.add(terraplen);
 
       const materialBase = registrarRecurso(
         GoldSrcMaterialFactory.crearMaterialDifuso({
@@ -5211,7 +4947,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       );
       const base = new THREE.Mesh(registrarRecurso(new THREE.CircleGeometry(datos.radio, 32)), materialBase);
       base.rotation.x = -Math.PI / 2;
-      base.position.set(datos.x, 0.12, datos.z);
+      base.position.set(datos.x, yP + 0.12, datos.z);
       base.receiveShadow = true;
       grupo.add(base);
 
@@ -5227,7 +4963,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         materialAnillo
       );
       anillo.rotation.x = -Math.PI / 2;
-      anillo.position.set(datos.x, 0.17, datos.z);
+      anillo.position.set(datos.x, yP + 0.17, datos.z);
       grupo.add(anillo);
 
       const materialFaro = registrarRecurso(
@@ -5242,11 +4978,11 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         registrarRecurso(new THREE.CylinderGeometry(datos.radio * 0.26, datos.radio * 0.38, 13, 16, 1, true)),
         materialFaro
       );
-      faro.position.set(datos.x, 6.5, datos.z);
+      faro.position.set(datos.x, yP + 6.5, datos.z);
       grupo.add(faro);
 
       const arco = new THREE.Group();
-      arco.position.set(datos.x, 0, datos.z);
+      arco.position.set(datos.x, yP, datos.z);
       const arcoFallback = [];
       const geoPilarArco = registrarRecurso(new THREE.CylinderGeometry(0.22, 0.26, 6.4, 10));
       for (const dz of [-datos.radio * 0.85, datos.radio * 0.85]) {
@@ -5282,7 +5018,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
 
       const xCabina = datos.x + datos.lado * (datos.radio + 2.3);
       const cabinaCont = new THREE.Group();
-      cabinaCont.position.set(xCabina, 0, datos.z);
+      cabinaCont.position.set(xCabina, yP, datos.z);
       cabinaCont.rotation.y = datos.lado > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
       const cabina = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(3.2, 2.5, 3.2)), matCabina);
       cabina.position.set(0, 1.25, 0);
@@ -5308,10 +5044,11 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       hidratarPuestoEntregaGLB(cabinaCont, [cabina, ventana, techo], materialAguayo, indice, generacionEscena);
 
       const cartel = crearCartelInteractivo(datos.nombre, registrarRecurso);
-      cartel.sprite.position.set(datos.x, 8.6, datos.z);
+      cartel.sprite.position.set(datos.x, yP + 8.6, datos.z);
       grupo.add(cartel.sprite);
 
       const confeti = crearSistemaConfeti(datos.x, datos.z, registrarRecurso);
+      confeti.grupo.position.y = yP + 0.5;
       grupo.add(confeti.grupo);
 
       puestos.push({
@@ -5320,7 +5057,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         color: COLOR_PENDIENTE,
         x: datos.x,
         z: datos.z,
-        posicion: { x: datos.x, y: 0, z: datos.z },
+        posicion: { x: datos.x, y: yP, z: datos.z },
         radio: datos.radio,
         materialBase,
         materialAnillo,
@@ -5368,12 +5105,12 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
     const geoTronco = registrarRecurso(new THREE.CylinderGeometry(0.46, 0.48, 3.6, 12));
 
     definicion.obstaculos.forEach((datos, indice) => {
-      const dims = DIMENSIONES_OBSTACULO[datos.tipo];
+      const dims = DIMENSIONES_OBSTACULO[datos.tipo] || DIMENSIONES_OBSTACULO.roca;
       const cx = calcularCentroCarreteraMapa(definicion, datos.z);
       const x = Number((cx + datos.offsetX).toFixed(2));
       const z = datos.z;
       const rotacionY = datos.rotacionY || 0;
-      const yBase = calcularAlturaRampaMapa(definicion, x, z).altura;
+      const yBase = calcularAlturaCarreteraUnico(definicion.id, z) + calcularAlturaRampaMapa(definicion, x, z).altura;
 
       let mesh;
       if (datos.tipo === 'roca') {
@@ -5398,6 +5135,50 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         contBarril.add(barrilFallback);
         mesh = contBarril;
         hidratarObstaculoPackGLB(contBarril, barrilFallback, 'barril_explosivo', { x: 1.25, y: 1.14, z: 1.25 }, generacionEscena);
+      } else if (datos.tipo === 'fardo') {
+        const contFardo = new THREE.Group();
+        contFardo.position.set(x, yBase, z);
+        contFardo.rotation.y = rotacionY;
+        const bloque = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(1.5, 1.1, 1.2)), matTronco);
+        bloque.position.y = 0.55;
+        const banda = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(1.56, 0.24, 1.26)), matBarril);
+        banda.position.y = 0.55;
+        contFardo.add(bloque, banda);
+        mesh = contFardo;
+      } else if (datos.tipo === 'valla') {
+        const contValla = new THREE.Group();
+        contValla.position.set(x, yBase, z);
+        contValla.rotation.y = rotacionY;
+        const tabla = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(2.55, 0.52, 0.24)), matBarril);
+        tabla.position.y = 0.84;
+        const pIzq = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(0.18, 1.15, 0.42)), matTronco);
+        pIzq.position.set(-1.05, 0.57, 0);
+        const pDer = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(0.18, 1.15, 0.42)), matTronco);
+        pDer.position.set(1.05, 0.57, 0);
+        contValla.add(tabla, pIzq, pDer);
+        mesh = contValla;
+      } else if (datos.tipo === 'fardo') {
+        const contFardo = new THREE.Group();
+        contFardo.position.set(x, yBase, z);
+        contFardo.rotation.y = rotacionY;
+        const bloque = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(1.5, 1.1, 1.2)), matTronco);
+        bloque.position.y = 0.55;
+        const banda = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(1.56, 0.24, 1.26)), matBarril);
+        banda.position.y = 0.55;
+        contFardo.add(bloque, banda);
+        mesh = contFardo;
+      } else if (datos.tipo === 'valla') {
+        const contValla = new THREE.Group();
+        contValla.position.set(x, yBase, z);
+        contValla.rotation.y = rotacionY;
+        const tabla = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(2.55, 0.52, 0.24)), matBarril);
+        tabla.position.y = 0.84;
+        const pIzq = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(0.18, 1.15, 0.42)), matTronco);
+        pIzq.position.set(-1.05, 0.57, 0);
+        const pDer = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(0.18, 1.15, 0.42)), matTronco);
+        pDer.position.set(1.05, 0.57, 0);
+        contValla.add(tabla, pIzq, pDer);
+        mesh = contValla;
       } else {
         mesh = new THREE.Mesh(geoTronco, matTronco);
         mesh.rotation.z = Math.PI / 2;
@@ -5456,10 +5237,11 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
     const geoPoste = registrarRecurso(new THREE.BoxGeometry(0.35, 1.8, 0.35));
 
     for (const cfg of definicion.barrerasMoviles) {
-      const cx = calcularCentroCarreteraMapa(definicion, cfg.z);
+      const cx = calcularCentroCarreteraUnico(definicion.id, cfg.z);
+      const yBar = calcularAlturaCarreteraUnico(definicion.id, cfg.z);
       for (const lado of [-1, 1]) {
         const poste = new THREE.Mesh(geoPoste, matMarco);
-        poste.position.set(cx + lado * (ANCHO_CARRETERA * 0.5 + 0.65), 0.9, cfg.z);
+        poste.position.set(cx + lado * (ANCHO_CARRETERA * 0.5 + 0.65), yBar + 0.9, cfg.z);
         poste.castShadow = true;
         grupo.add(poste);
       }
@@ -5476,7 +5258,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       barreraGrupo.add(baliza);
 
       const xInicial = cx + Math.sin(cfg.fase) * cfg.amplitud;
-      barreraGrupo.position.set(xInicial, 0, cfg.z);
+      barreraGrupo.position.set(xInicial, yBar, cfg.z);
       grupo.add(barreraGrupo);
 
       const registro = {
@@ -5484,7 +5266,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         tipo: 'barrera',
         x: xInicial,
         z: cfg.z,
-        posicion: { x: xInicial, y: 0, z: cfg.z },
+        posicion: { x: xInicial, y: yBar, z: cfg.z },
         radio: dims.radio,
         halfExtents: { x: dims.ancho * 0.5, y: dims.alto * 0.5, z: dims.largo * 0.5 },
         rotacionY: 0,
@@ -5650,22 +5432,24 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       const geoPalo = registrarRecurso(new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6));
       const geoLlama = registrarRecurso(new THREE.ConeGeometry(0.24, 0.55, 6));
       let lucesAntorcha = 0;
-      for (let z = -18; z > -LARGO_CARRETERA; z -= 24) {
+      const largoAnt = obtenerLargoMapaUnico(definicion.id);
+      for (let z = -18; z > -largoAnt; z -= 28) {
         if (z <= puenteActual.zInicio + 2 && z >= puenteActual.zFin - 2) {
           continue;
         }
-        const cx = calcularCentroCarreteraMapa(definicion, z);
+        const cx = calcularCentroCarreteraUnico(definicion.id, z);
+        const yA = calcularAlturaCarreteraUnico(definicion.id, z);
         const lado = lucesAntorcha % 2 === 0 ? 1 : -1;
         const ax = cx + lado * (ANCHO_CARRETERA * 0.5 + 1.45);
         const palo = new THREE.Mesh(geoPalo, matSoporte);
-        palo.position.set(ax, 1.5, z);
+        palo.position.set(ax, yA + 1.5, z);
         grupo.add(palo);
         const llama = new THREE.Mesh(geoLlama, matLlama);
-        llama.position.set(ax, 2.55, z);
+        llama.position.set(ax, yA + 2.55, z);
         grupo.add(llama);
-        if (lucesAntorcha < 8) {
-          const luz = new THREE.PointLight(0xff7b29, 65, 34, 1.7);
-          luz.position.set(ax, 2.75, z);
+        if (lucesAntorcha < 12) {
+          const luz = new THREE.PointLight(0xff9b3d, 85, 42, 1.6);
+          luz.position.set(ax, yA + 2.75, z);
           grupo.add(luz);
         }
         lucesAntorcha += 1;
@@ -5680,13 +5464,15 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       const matsFiesta = coloresFiesta.map(c =>
         registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: c, emissive: c, emissiveIntensity: 0.25, side: THREE.DoubleSide }))
       );
-      for (let z = -26; z > -LARGO_CARRETERA + 16; z -= 34) {
+      const largoGuir = obtenerLargoMapaUnico(definicion.id);
+      for (let z = -26; z > -largoGuir + 16; z -= 42) {
         if (z <= puenteActual.zInicio + 4 && z >= puenteActual.zFin - 4) {
           continue;
         }
-        const cx = calcularCentroCarreteraMapa(definicion, z);
+        const cx = calcularCentroCarreteraUnico(definicion.id, z);
+        const yG = calcularAlturaCarreteraUnico(definicion.id, z);
         const arcoFiestaCont = new THREE.Group();
-        arcoFiestaCont.position.set(cx, 0, z);
+        arcoFiestaCont.position.set(cx, yG, z);
         const arcoFiestaFallback = [];
         for (const lado of [-1, 1]) {
           const poste = new THREE.Mesh(geoPoste, matPoste);
@@ -5981,7 +5767,8 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
     );
 
     for (const cfg of definicion.peligrosEspeciales) {
-      const cx = calcularCentroCarreteraMapa(definicion, cfg.z);
+      const cx = calcularCentroCarreteraUnico(definicion.id, cfg.z);
+      const yPel = calcularAlturaCarreteraUnico(definicion.id, cfg.z);
       const dims = DIMENSIONES_OBSTACULO[cfg.tipo] || DIMENSIONES_OBSTACULO.roca;
       let mesh;
       let anilloAlerta = null;
@@ -5989,7 +5776,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
 
       if (cfg.tipo === 'bola-nieve') {
         mesh = new THREE.Mesh(registrarRecurso(new THREE.SphereGeometry(1.12, 12, 10)), matNieve);
-        mesh.position.set(xBase, 1.12, cfg.z);
+        mesh.position.set(xBase, yPel + 1.12, cfg.z);
         mesh.castShadow = true;
       } else if (cfg.tipo === 'vagoneta') {
         const vag = new THREE.Group();
@@ -6001,19 +5788,19 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         carga.position.y = 1.15;
         vag.add(carga);
         const riel = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(15, 0.1, 1.4)), matVagoneta);
-        riel.position.set(cx, 0.05, cfg.z);
+        riel.position.set(cx, yPel + 0.05, cfg.z);
         grupo.add(riel);
-        vag.position.set(xBase, 0, cfg.z);
+        vag.position.set(xBase, yPel, cfg.z);
         hidratarVagonetaMinaGLB(vag, [caja, carga], generacionEscena);
         mesh = vag;
       } else {
         const esVolcan = cfg.tipo === 'roca-volcanica';
         mesh = new THREE.Mesh(registrarRecurso(new THREE.DodecahedronGeometry(1.05, 0)), esVolcan ? matVolcan : matRocaDesp);
-        mesh.position.set(xBase, 16, cfg.z);
+        mesh.position.set(xBase, yPel + 16, cfg.z);
         mesh.castShadow = true;
         anilloAlerta = new THREE.Mesh(registrarRecurso(new THREE.RingGeometry(1.1, 1.75, 24)), matAlerta);
         anilloAlerta.rotation.x = -Math.PI / 2;
-        anilloAlerta.position.set(xBase, 0.14, cfg.z);
+        anilloAlerta.position.set(xBase, yPel + 0.14, cfg.z);
         grupo.add(anilloAlerta);
       }
 
@@ -6546,11 +6333,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
   function calcularDesvioParoEn(zonaParo, z) {
     const u = limitar((zonaParo.zInicio - z) / Math.max(1, zonaParo.zInicio - zonaParo.zFin), 0, 1);
     const cx = calcularCentroCarreteraMapa(mapaActual, z);
-    const xDesvio = limitar(
-      cx + zonaParo.ladoDesvio * zonaParo.desvioMax * Math.pow(Math.sin(u * Math.PI), 1.2),
-      -29.5,
-      29.5
-    );
+    const xDesvio = cx + zonaParo.ladoDesvio * zonaParo.desvioMax * Math.pow(Math.sin(u * Math.PI), 1.2);
     const yBase = calcularElevacionBaseMapa(mapaActual, z);
     return { x: xDesvio, y: Math.max(0, yBase), u, ancho: zonaParo.anchoDesvio };
   }
@@ -7000,36 +6783,24 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
   function construirCruceAlpacas3D(ev, posJugador) {
     const cont = asegurarGrupoEventosDinamicos();
     const recursosLocales = [];
-    const regLocal = rec => {
-      if (rec && typeof rec.dispose === 'function') recursosLocales.push(rec);
-      return rec;
+    const regLocal = (r) => {
+      recursosLocales.push(r);
+      return r;
     };
-    const zJugador = posJugador && typeof posJugador.z === 'number' ? posJugador.z : 0;
-    const zCentro = resolverZEventoSeguro(zJugador - 24, true);
-    const cx = calcularCentroCarreteraMapa(mapaActual, zCentro);
-    const ySuelo = calcularElevacionBaseMapa(mapaActual, zCentro);
-    const matLana = regLocal(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xfef3c7 }));
-    const matManta = regLocal(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xe11d48 }));
-    const geoCuerpo = regLocal(new THREE.BoxGeometry(0.75, 0.72, 1.35));
-    const geoCuello = regLocal(new THREE.BoxGeometry(0.32, 0.9, 0.32));
+    const zJugador = posJugador && typeof posJugador.z === 'number' ? posJugador.z : -30;
+    const zCentro = resolverZEventoSeguro(zJugador - 44, true);
     const dimsLlama = DIMENSIONES_OBSTACULO.llama;
     const alpacas = [];
 
-    for (let i = 0; i < 3; i++) {
-      const zAlp = zCentro + (i - 1) * 2.8;
-      const alpGrupo = new THREE.Group();
-      const cuerpo = new THREE.Mesh(geoCuerpo, matLana);
-      cuerpo.position.y = 0.85;
-      alpGrupo.add(cuerpo);
-      const manta = new THREE.Mesh(regLocal(new THREE.BoxGeometry(0.8, 0.35, 0.72)), matManta);
-      manta.position.y = 0.95;
-      alpGrupo.add(manta);
-      const cuello = new THREE.Mesh(geoCuello, matLana);
-      cuello.position.set(0, 1.48, 0.52);
-      alpGrupo.add(cuello);
-      const xIni = cx + (i - 1) * 2.1;
-      alpGrupo.position.set(xIni, ySuelo, zAlp);
-      cont.add(alpGrupo);
+    for (let i = 0; i < 4; i += 1) {
+      const zAlp = zCentro + (i - 1.5) * 3.8;
+      const yAlp = calcularElevacionBaseMapa(mapaActual, zAlp);
+      const baseX = calcularCentroCarreteraMapa(mapaActual, zAlp);
+      const xAlp = baseX + (i % 2 === 0 ? -2.2 : 2.2);
+      const grupoAlp = construirAlpacaDetalladaV3(regLocal, null);
+      grupoAlp.position.set(xAlp, yAlp, zAlp);
+      grupoAlp.rotation.y = i % 2 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      cont.add(grupoAlp);
 
       const obs = {
         id: `${ev.id}-alpaca-${i + 1}`,
@@ -7037,27 +6808,27 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         categoria: 'fauna',
         esFaunaPeaton: true,
         esEventoDinamico: true,
-        x: xIni,
+        x: xAlp,
         z: zAlp,
-        posicion: { x: xIni, y: ySuelo, z: zAlp },
+        posicion: { x: xAlp, y: yAlp, z: zAlp },
         radio: dimsLlama.radio,
         halfExtents: { x: dimsLlama.ancho * 0.5, y: dimsLlama.alto * 0.5, z: dimsLlama.largo * 0.5 },
-        rotacionY: 0,
+        rotacionY: grupoAlp.rotation.y,
         dinamico: true,
-        mesh: alpGrupo,
-        caja: crearCajaAABB(xIni, zAlp, dimsLlama.ancho, dimsLlama.largo, dimsLlama.alto, ySuelo)
+        mesh: grupoAlp,
+        caja: crearCajaAABB(xAlp, zAlp, dimsLlama.ancho, dimsLlama.largo, dimsLlama.alto, yAlp)
       };
       obstaculos.push(obs);
       alpacas.push({
         id: obs.id,
-        grupo: alpGrupo,
-        baseX: cx,
-        x: xIni,
-        y: ySuelo,
+        baseX,
+        x: xAlp,
+        y: yAlp,
         z: zAlp,
-        fase: i * 1.4,
+        fase: i * 1.35,
         espantada: false,
-        ladoEscape: i % 2 === 0 ? 1 : -1,
+        ladoEscape: i % 2 === 0 ? -1 : 1,
+        grupo: grupoAlp,
         obs
       });
     }
@@ -7065,8 +6836,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
     eventoDinamico3D = {
       id: ev.id,
       tipo: 'cruce_alpacas',
-      intensity: ev.intensity || 0.6,
-      direction: ev.direction >= 0 ? 1 : -1,
+      intensity: ev.intensity || 0.7,
       alpacas,
       recursosLocales
     };
@@ -7329,10 +7099,10 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       { repetir: false }
     );
     const domoCielo = new THREE.Mesh(
-      registrarRecurso(new THREE.SphereGeometry(360, 24, 16)),
+      registrarRecurso(new THREE.SphereGeometry(2400, 24, 16)),
       matCieloHub
     );
-    domoCielo.position.set(0, 18, 0);
+    domoCielo.position.set(0, 15, 0);
     grupo.add(domoCielo);
 
     const luzHemi = new THREE.HemisphereLight(esCinematica ? 0xffd1a3 : 0xa5e2ff, 0x8c6239, 1.15);
@@ -8260,11 +8030,10 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       const sobrePuenteValido = enPuente && distCentro <= anchoPuenteMitad + 0.5;
       const rampaInfo = calcularAlturaRampaSegmentoInfinito(seg, x, z);
       const enHielo = Boolean(seg && seg.tieneHielo && !enPuente && distCentro <= ANCHO_CARRETERA * 0.5 + 0.75);
-      const enCharco = Boolean(seg && seg.tieneCharcos && !enPuente && distCentro <= ANCHO_CARRETERA * 0.5 + 0.5);
-      const enLluvia = biomaSeg.clima === 'lluvia';
-      const enBarro = enLluvia && !enCarretera && !enPuente && distCentro <= ANCHO_CARRETERA * 0.5 + 4.2;
+      const enLluvia = Boolean(seg && seg.tieneLluvia);
+      const enCharco = Boolean(enLluvia && !enPuente && distCentro <= ANCHO_CARRETERA * 0.5 + 0.5 && Math.abs(Math.sin(z * 0.08)) > 0.84);
+      const enBarro = Boolean(enLluvia && !enCarretera && !enPuente && distCentro <= ANCHO_CARRETERA * 0.5 + 4.2);
       const enTunel = Boolean(seg && seg.tunel && z <= seg.tunel.zInicio && z >= seg.tunel.zFin);
-
       let alturaY = rampaInfo.altura;
       if (enPuente && !sobrePuenteValido) {
         alturaY = -14;
@@ -8273,7 +8042,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       if (enHielo) {
         friccion = 0.32;
       } else if (enCharco) {
-        friccion = 0.42;
+        friccion = 0.34;
       } else if (enBarro) {
         friccion = 0.48;
       } else if (sobrePuenteValido) {
@@ -8285,7 +8054,6 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       const segSeguro = generadorInfinito.obtenerSegmentoEnZ(zSeguro);
       const xSeguro = calcularCentroSegmentoInfinito(segSeguro, zSeguro);
       const ySeguro = calcularAlturaRampaSegmentoInfinito(segSeguro, xSeguro, zSeguro).altura;
-
       return {
         alturaY,
         friccion,
@@ -8294,7 +8062,11 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         enHielo,
         enLluvia,
         enCharco,
+        enAquaplaning: enCharco,
         enBarro,
+        enHuaico: false,
+        empujeLateralHuaico: 0,
+        enDesvioParo: false,
         enTunel,
         enRampa: rampaInfo.enRampa,
         vientoLateral: vientoLateralActual,
@@ -8309,113 +8081,111 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       };
     }
 
-    const cx = calcularCentroCarreteraMapa(mapaActual, z);
-    const dxAdelante = calcularCentroCarreteraMapa(mapaActual, z - 0.5) - calcularCentroCarreteraMapa(mapaActual, z + 0.5);
+    const largoMapaActual = obtenerLargoMapaUnico(mapaActual.id);
+    const cx = calcularCentroCarreteraUnico(mapaActual.id, z);
+    const anchoActual = calcularAnchoCarreteraUnico(mapaActual.id, z);
+    const yCarreteraBase = calcularAlturaCarreteraUnico(mapaActual.id, z);
+    const pendienteRad = calcularPendienteCarreteraUnico(mapaActual.id, z);
+    const dxAdelante = calcularCentroCarreteraUnico(mapaActual.id, z - 0.5) - calcularCentroCarreteraUnico(mapaActual.id, z + 0.5);
     const rotacionSeguraY = Math.atan2(-dxAdelante, 1);
 
     const enPuente = estaEnPuente(z);
     const anchoPuenteMitad = puenteActual.ancho * 0.5;
     const distCentro = Math.abs(x - cx);
-    const enBahiaPuesto = puestos.some(p => Math.hypot(x - p.x, z - p.z) <= p.radio + 2.4);
-    const atajoInfo = evaluarAtajoEn(mapaActual, x, z);
-    const desvioParoInfo = evaluarDesvioParoEn(x, z);
-    const huaicoInfo = evaluarZonaHuaicoEn(x, z);
-    const bacheInfo = calcularBacheEn(mapaActual, x, z);
+    const infoAtajo = evaluarAtajoUnicoV3(mapaActual.id, x, z);
+    const infoDesvioParo = evaluarDesvioParoEn(x, z);
+    const infoHuaico = evaluarZonaHuaicoEn(x, z);
+    const enBache = !enPuente && evaluarBacheUnicoV3(mapaActual.id, x, z);
+    const enBahiaPuesto = puestos.some(p => Math.hypot(x - p.x, z - p.z) <= p.radio + 3.2);
     const enCarretera =
-      (!enPuente && z <= 10 && z >= -LARGO_CARRETERA && distCentro <= ANCHO_CARRETERA * 0.5 + 0.75) ||
-      enBahiaPuesto ||
-      atajoInfo.enAtajo ||
-      desvioParoInfo.enDesvioParo;
+      (!enPuente && z <= 12 && z >= -largoMapaActual - 12 && distCentro <= anchoActual * 0.5 + 0.9) ||
+      infoAtajo.enAtajo ||
+      infoDesvioParo.enDesvioParo ||
+      enBahiaPuesto;
 
-    const sobrePuenteValido = enPuente && distCentro <= anchoPuenteMitad + 0.5;
-    const superficieInfo = calcularAlturaSuperficieMapa(mapaActual, x, z);
+    const sobrePuenteValido = enPuente && distCentro <= anchoPuenteMitad + 0.55;
+    const rampaInfo = calcularAlturaRampaMapa(mapaActual, x, z);
     const enHielo =
       !enPuente &&
-      distCentro <= ANCHO_CARRETERA * 0.5 + 0.75 &&
+      distCentro <= anchoActual * 0.5 + 0.8 &&
+      Array.isArray(mapaActual.tramosHielo) &&
       mapaActual.tramosHielo.some(tramo => z <= tramo.zInicio && z >= tramo.zFin);
     const enCharco =
       !enPuente &&
-      distCentro <= ANCHO_CARRETERA * 0.5 + 0.5 &&
+      distCentro <= anchoActual * 0.5 + 0.9 &&
       Array.isArray(mapaActual.tramosCharcos) &&
       mapaActual.tramosCharcos.some(tramo => z <= tramo.zInicio && z >= tramo.zFin);
+    const enAquaplaning = enCharco;
     const enLluvia = mapaActual.clima === 'lluvia';
     const enBarro =
-      huaicoInfo.enHuaico ||
-      (!enPuente &&
-        !enCarretera &&
-        distCentro <= ANCHO_CARRETERA * 0.5 + 4.4 &&
-        Array.isArray(mapaActual.tramosBarro) &&
-        mapaActual.tramosBarro.some(tramo => z <= tramo.zInicio && z >= tramo.zFin));
+      !enPuente &&
+      !enCarretera &&
+      distCentro <= anchoActual * 0.5 + 4.4 &&
+      Array.isArray(mapaActual.tramosBarro) &&
+      mapaActual.tramosBarro.some(tramo => z <= tramo.zInicio && z >= tramo.zFin);
     const enTunel =
       Array.isArray(mapaActual.tramosTunel) &&
       mapaActual.tramosTunel.some(tramo => z <= tramo.zInicio && z >= tramo.zFin);
 
-    let alturaY = desvioParoInfo.enDesvioParo
-      ? desvioParoInfo.alturaY
-      : atajoInfo.enAtajo
-        ? atajoInfo.alturaY
-        : superficieInfo.altura + (bacheInfo.enBache ? bacheInfo.desplazamientoBacheY : 0);
+    let alturaY = (infoDesvioParo.enDesvioParo ? infoDesvioParo.alturaY : infoAtajo.enAtajo ? infoAtajo.alturaY : yCarreteraBase) + rampaInfo.altura;
+    if (!enCarretera && !enPuente) {
+      const fuera = Math.max(0, distCentro - anchoActual * 0.5);
+      alturaY = Math.max(0, yCarreteraBase - Math.min(yCarreteraBase, fuera * 0.45));
+    }
     if (enPuente && !sobrePuenteValido) {
       alturaY = -14;
     }
 
     let friccion = 0.74;
-    if (huaicoInfo.enHuaico) {
-      friccion = 0.35;
+    if (infoHuaico.enHuaico) {
+      friccion = infoHuaico.friccion;
     } else if (enHielo) {
       friccion = 0.32;
-    } else if (enCharco) {
-      friccion = 0.36;
-    } else if (desvioParoInfo.enDesvioParo) {
-      friccion = 0.86;
-    } else if (atajoInfo.enAtajo) {
-      friccion = atajoInfo.friccion;
+    } else if (enAquaplaning) {
+      friccion = 0.34;
     } else if (enBarro) {
       friccion = 0.46;
+    } else if (infoDesvioParo.enDesvioParo) {
+      friccion = 0.84;
+    } else if (infoAtajo.enAtajo) {
+      friccion = infoAtajo.friccion;
     } else if (sobrePuenteValido) {
       friccion = puenteActual.tipo === 'metalico' ? 0.78 : 0.92;
     } else if (enCarretera) {
       friccion = enLluvia ? 0.84 : mapaActual.id === 'dunas-costeras' ? 0.88 : 1.0;
     }
 
-    const vientoEfectivo = enTunel
-      ? 0
-      : sobrePuenteValido && Math.abs(vientoLateralActual) > 0.05
-        ? vientoLateralActual * 1.35
-        : vientoLateralActual;
-
-    const zSeguro = limitar(z, -LARGO_CARRETERA + 8, 2);
-    const xSeguro = calcularCentroCarreteraMapa(mapaActual, zSeguro);
-    const ySeguro = calcularAlturaSuperficieMapa(mapaActual, xSeguro, zSeguro).altura;
+    const zSeguro = limitar(z, -largoMapaActual + 8, 2);
+    const xSeguro = calcularCentroCarreteraUnico(mapaActual.id, zSeguro);
+    const ySeguro = calcularAlturaCarreteraUnico(mapaActual.id, zSeguro) + calcularAlturaRampaMapa(mapaActual, xSeguro, zSeguro).altura;
     const dxSeguro =
-      calcularCentroCarreteraMapa(mapaActual, zSeguro - 0.5) -
-      calcularCentroCarreteraMapa(mapaActual, zSeguro + 0.5);
+      calcularCentroCarreteraUnico(mapaActual.id, zSeguro - 0.5) -
+      calcularCentroCarreteraUnico(mapaActual.id, zSeguro + 0.5);
     const yawSeguro = Math.atan2(-dxSeguro, 1);
 
     return {
       alturaY,
       friccion,
+      pendienteRad,
       enCarretera,
+      enAtajo: infoAtajo.enAtajo,
+      enDesvioParo: infoDesvioParo.enDesvioParo,
+      enHuaico: infoHuaico.enHuaico,
+      empujeLateralHuaico: infoHuaico.enHuaico ? infoHuaico.empujeLateral : 0,
+      enBache,
       enPuente: sobrePuenteValido,
       enHielo,
       enLluvia,
       enCharco,
-      enAquaplaning: enCharco,
+      enAquaplaning,
       enBarro,
-      enHuaico: huaicoInfo.enHuaico,
-      empujeLateralHuaico: huaicoInfo.empujeLateral,
-      enDesvioParo: desvioParoInfo.enDesvioParo,
-      enAtajo: atajoInfo.enAtajo,
-      enBache: bacheInfo.enBache,
-      intensidadBache: bacheInfo.intensidadBache,
       enTunel,
-      enRampa: superficieInfo.enRampa,
-      pendienteRad: calcularPendienteMapa(mapaActual, z),
-      vientoLateral: vientoEfectivo,
-      clima: climaDinamicoOverride && climaDinamicoOverride.modo ? climaDinamicoOverride.modo : mapaActual.clima,
+      enRampa: rampaInfo.enRampa,
+      vientoLateral: enTunel ? 0 : vientoLateralActual,
+      clima: mapaActual.clima,
       biomaId: mapaActual.id,
       modoInfinito: false,
-      limiteZMin: -LARGO_CARRETERA - 8,
+      limiteZMin: -largoMapaActual - 16,
       centroCarreteraX: cx,
       puntoSeguroCercano: { x: xSeguro, y: ySeguro, z: zSeguro, yaw: yawSeguro },
       rotacionSeguraY: yawSeguro,
@@ -8442,21 +8212,23 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       }
       return Math.abs(x - cx) > 15.5;
     }
-    if (z < -LARGO_CARRETERA - 2 || z > 12) {
+    const largoMapaActual = obtenerLargoMapaUnico(mapaActual.id);
+    if (z < -largoMapaActual - 18 || z > 16) {
       return true;
     }
-    if (evaluarAtajoEn(mapaActual, x, z).enAtajo || evaluarDesvioParoEn(x, z).enDesvioParo) {
+    if (evaluarAtajoUnicoV3(mapaActual.id, x, z).enAtajo || evaluarDesvioParoEn(x, z).enDesvioParo) {
       return false;
     }
-    const cx = calcularCentroCarreteraMapa(mapaActual, z);
-    if (estaEnPuente(z) && Math.abs(x - cx) > puenteActual.ancho * 0.5 + 0.6) {
+    const cx = calcularCentroCarreteraUnico(mapaActual.id, z);
+    if (estaEnPuente(z) && Math.abs(x - cx) > puenteActual.ancho * 0.5 + 0.65) {
       return true;
     }
-    return Math.abs(x - cx) > 15.5;
+    return Math.abs(x - cx) > 18.5;
   }
 
   function obtenerPuntoInicio() {
-    return { x: 0, y: 0, z: 2, yaw: 0 };
+    const y0 = mapaActual && mapaActual.id ? calcularAlturaCarreteraUnico(mapaActual.id, 2) : 0;
+    return { x: 0, y: y0, z: 2, yaw: 0 };
   }
 
   function obtenerPuntoSeguroMasCercano(posicion) {
@@ -8658,7 +8430,8 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
 
     for (const item of barrerasAnimadas) {
       const xActual = item.baseX + Math.sin(t * item.velocidad + item.fase) * item.amplitud;
-      item.obstaculo.mesh.position.x = xActual;
+      const yBarA = item.obstaculo.posicion.y || 0;
+      item.obstaculo.mesh.position.set(xActual, yBarA, item.obstaculo.z);
       item.obstaculo.x = xActual;
       item.obstaculo.posicion.x = xActual;
       item.obstaculo.caja = crearCajaAABB(
@@ -8667,7 +8440,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         item.dims.ancho,
         item.dims.largo,
         item.dims.alto,
-        0
+        yBarA
       );
     }
 
@@ -8828,10 +8601,13 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         }
       }
 
-      actor.modelo.grupo.position.set(actor.x, actor.y, actor.z);
+      const yCaminoActor = modoEscenario === 'infinito' ? 0 : calcularAlturaCarreteraUnico(mapaActual.id, actor.z);
+      const yFinalActor = yCaminoActor + actor.y;
+      actor.modelo.grupo.position.set(actor.x, yFinalActor, actor.z);
       actor.obs.x = actor.x;
       actor.obs.z = actor.z;
       actor.obs.posicion.x = actor.x;
+      actor.obs.posicion.y = yFinalActor;
       actor.obs.posicion.y = actor.y;
       actor.obs.posicion.z = actor.z;
       actor.obs.caja = crearCajaAABB(actor.x, actor.z, actor.dims.ancho, actor.dims.largo, actor.dims.alto, actor.y);

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { construirEscenarioIntroMaestro, actualizarEscenarioIntroMaestro } from './escena_intro_maestra.js';
 import { ESTADOS_JUEGO, EstadoJuegoBase } from './fsm.js';
 import { CinematicCameraTrack } from './cinematica.js';
+import { reiniciarProgresoCarrera } from './partida.js';
 import { SistemaGuardado } from './guardado.js';
 import { GoldSrcMaterialFactory } from './goldsrc.js';
 import { RUTAS_ASSETS_UI, catalogoAssets } from './catalogo_assets.js';
@@ -387,6 +389,47 @@ export class EstadoMenuInicial extends EstadoJuegoBase {
         border-color: #f59e0b;
         color: #fef3c7;
       }
+      #ruta-andina-menu-ranuras .ra-slot-columna {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      #ruta-andina-menu-ranuras .ra-btn-borrar-slot {
+        padding: 6px 8px;
+        background: rgba(127, 29, 29, 0.82);
+        border: 1px solid #ef4444;
+        color: #fecaca;
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+      #ruta-andina-menu-ranuras .ra-btn-borrar-slot:hover {
+        background: #991b1b;
+        color: #ffffff;
+      }
+      #ruta-andina-menu-ranuras .ra-menu-footer-acciones {
+        margin-top: 16px;
+        display: flex;
+        justify-content: flex-end;
+      }
+      #ruta-andina-menu-ranuras .ra-btn-reset-global {
+        padding: 7px 14px;
+        background: rgba(30, 41, 59, 0.9);
+        border: 1px solid #94a3b8;
+        color: #e2e8f0;
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+      #ruta-andina-menu-ranuras .ra-btn-reset-global[data-confirmando="true"] {
+        background: #991b1b;
+        border-color: #f87171;
+        color: #ffffff;
+      }
     `;
     raiz.appendChild(estilos);
 
@@ -593,141 +636,17 @@ export class EstadoIntroCinematica extends EstadoJuegoBase {
     if (actoresExternos && typeof actoresExternos === 'object') {
       return actoresExternos;
     }
-
-    const raizEscena = new THREE.Group();
-    raizEscena.name = 'escena_intro_choza_adobe';
-
-    const matTerreno = new THREE.MeshLambertMaterial({ color: 0x6b533e, flatShading: true });
-    const terreno = new THREE.Mesh(new THREE.PlaneGeometry(90, 90, 12, 12), matTerreno);
-    terreno.rotation.x = -Math.PI * 0.5;
-    raizEscena.add(terreno);
-
-    const matCerro = new THREE.MeshLambertMaterial({ color: 0x4a3b31, flatShading: true });
-    for (let i = 0; i < 6; i += 1) {
-      const x = -28 + i * 11;
-      const h = 11 + (i % 3) * 4;
-      const cerro = new THREE.Mesh(new THREE.ConeGeometry(8, h, 5), matCerro);
-      cerro.position.set(x, h * 0.5 - 0.5, -24 - (i % 2) * 5);
-      raizEscena.add(cerro);
+    this._estadoEscenaMaestra = construirEscenarioIntroMaestro(contexto, (obj, esc) => this.registrarObjetoEscena(obj, esc));
+    this._luzFogata = this._estadoEscenaMaestra.luzFogata;
+    this._actorSombrero = this._estadoEscenaMaestra.actores.sombrero;
+    if (typeof this._cargarModelosGLBIntro === 'function') {
+      this._promesaCargaGLB = this._cargarModelosGLBIntro(
+        this._estadoEscenaMaestra.raizEscena,
+        this._estadoEscenaMaestra.actores,
+        this._estadoEscenaMaestra.fallbacks
+      );
     }
-
-    const choza = new THREE.Group();
-    const chozaFallback = new THREE.Group();
-    const matAdobe = new THREE.MeshLambertMaterial({ color: 0xa47148, flatShading: true });
-    const matCalamina = new THREE.MeshLambertMaterial({ color: 0x6c757d, flatShading: true });
-    const matPuerta = new THREE.MeshLambertMaterial({ color: 0x432818, flatShading: true });
-    const paredes = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.5, 3.4), matAdobe);
-    paredes.position.y = 1.25;
-    const techo = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.22, 3.8), matCalamina);
-    techo.position.set(0, 2.58, 0);
-    techo.rotation.x = 0.08;
-    const puerta = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.75, 0.14), matPuerta);
-    puerta.position.set(-0.6, 0.88, 1.72);
-    chozaFallback.add(paredes, techo, puerta);
-    choza.add(chozaFallback);
-    choza.position.set(-2.2, 0, 0);
-    raizEscena.add(choza);
-
-    const fogata = new THREE.Group();
-    const matLena = new THREE.MeshLambertMaterial({ color: 0x3d2314, flatShading: true });
-    const matLlama = new THREE.MeshBasicMaterial({ color: 0xff7b00 });
-    const lena = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.9, 6), matLena);
-    lena.rotation.z = Math.PI * 0.45;
-    lena.position.y = 0.14;
-    const llama = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.75, 5), matLlama);
-    llama.position.y = 0.45;
-    fogata.add(lena, llama);
-    fogata.position.set(0.6, 0, 2.6);
-    raizEscena.add(fogata);
-
-    const cartel = new THREE.Group();
-    const cartelFallback = new THREE.Mesh(
-      new THREE.BoxGeometry(0.95, 0.62, 0.06),
-      new THREE.MeshBasicMaterial({ color: 0xfef08a })
-    );
-    cartel.add(cartelFallback);
-    cartel.position.set(-14, 6.2, 12);
-    raizEscena.add(cartel);
-
-    const repartidor = new THREE.Group();
-    const repartidorFallback = new THREE.Group();
-    const matPoncho = new THREE.MeshLambertMaterial({ color: 0xc1121f, flatShading: true });
-    const matPiel = new THREE.MeshLambertMaterial({ color: 0xe6b89c, flatShading: true });
-    const cuerpo = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.15, 6), matPoncho);
-    cuerpo.position.y = 0.75;
-    const cabeza = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), matPiel);
-    cabeza.position.y = 1.48;
-    repartidorFallback.add(cuerpo, cabeza);
-    const sombrero = new THREE.Group();
-    const sombreroFallback = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.2, 0.36, 0.16, 8),
-      new THREE.MeshLambertMaterial({ color: 0x78350f, flatShading: true })
-    );
-    sombrero.add(sombreroFallback);
-    sombrero.position.y = 1.72;
-    sombrero.visible = false;
-    repartidor.add(repartidorFallback, sombrero);
-    repartidor.position.set(-1.6, 0, 2.8);
-    raizEscena.add(repartidor);
-
-    const camioneta = new THREE.Group();
-    const camionetaFallback = new THREE.Group();
-    const matChasis = new THREE.MeshLambertMaterial({ color: 0xd90429, flatShading: true });
-    const matTolva = new THREE.MeshLambertMaterial({ color: 0x8d5524, flatShading: true });
-    const matRueda = new THREE.MeshLambertMaterial({ color: 0x1e293b, flatShading: true });
-    const cabina = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.35, 1.7), matChasis);
-    cabina.position.set(0, 1.05, 0.85);
-    const tolva = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.72, 2.1), matTolva);
-    tolva.position.set(0, 0.76, -0.95);
-    camionetaFallback.add(cabina, tolva);
-    for (const rx of [-0.95, 0.95]) {
-      for (const rz of [-1.2, 1.15]) {
-        const rueda = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.28, 10), matRueda);
-        rueda.rotation.z = Math.PI * 0.5;
-        rueda.position.set(rx, 0.4, rz);
-        camionetaFallback.add(rueda);
-      }
-    }
-    camioneta.add(camionetaFallback);
-    camioneta.position.set(3.2, 0, 0.5);
-    raizEscena.add(camioneta);
-
-    const animitaFallback = new THREE.Group();
-    animitaFallback.position.set(-5.2, 0, 4.4);
-    const baseAnimita = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.72, 0.56), matAdobe);
-    baseAnimita.position.y = 0.36;
-    const cruzAnimita = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.08), matPuerta);
-    cruzAnimita.position.y = 0.88;
-    animitaFallback.add(baseAnimita, cruzAnimita);
-    raizEscena.add(animitaFallback);
-
-    const luzSol = new THREE.DirectionalLight(0xffedd5, 1.3);
-    luzSol.position.set(14, 22, 16);
-    const luzAmbiental = new THREE.AmbientLight(0xfde68a, 0.7);
-    this._luzFogata = new THREE.PointLight(0xff7b00, 1.8, 10);
-    this._luzFogata.position.set(0.6, 1.1, 2.6);
-    raizEscena.add(luzSol, luzAmbiental, this._luzFogata);
-
-    GoldSrcMaterialFactory.aplicarPoliticaEscena(raizEscena);
-    this.registrarObjetoEscena(raizEscena, contexto.scene);
-    this._actorSombrero = sombrero;
-    const actores = {
-      choza,
-      fogata,
-      cartel,
-      repartidor,
-      sombrero,
-      camioneta
-    };
-    this._promesaCargaGLB = this._cargarModelosGLBIntro(raizEscena, actores, {
-      chozaFallback,
-      cartelFallback,
-      repartidorFallback,
-      sombreroFallback,
-      camionetaFallback,
-      animitaFallback
-    });
-    return actores;
+    return this._estadoEscenaMaestra.actores;
   }
 
   async _cargarModelosGLBIntro(raizEscena, actores, fallbacks) {
@@ -1080,6 +999,7 @@ export class EstadoIntroCinematica extends EstadoJuegoBase {
   }
 
   actualizar(dt, contexto) {
+    actualizarEscenarioIntroMaestro(this._estadoEscenaMaestra, dt);
     const paso = Math.max(0, Math.min(0.1, Number(dt) || 0));
     this._tiempoFogata += paso * 11;
     if (this._luzFogata) {

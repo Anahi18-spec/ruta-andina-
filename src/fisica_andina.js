@@ -551,7 +551,9 @@ export const ALTITUD_BASE_BIOMAS = Object.freeze({
   'mina-subterranea': 4180,
   'puente-del-abismo': 4260,
   'nevado-huascaran': 4680,
-  'cumbre-volcanica': 4950
+  'cumbre-volcanica': 4950,
+  'abra-de-ticlio': 4818,
+  'espejo-del-titicaca': 3812
 });
 
 export function calcularAltitudBioma(biomaId = 'valle-del-condor', alturaY = 0, z = 0) {

@@ -48,7 +48,7 @@ export function crearServidor(raiz = RAIZ) {
       }
       const datos = await readFile(archivo);
       const tipo = TIPOS_MIME[extname(archivo).toLowerCase()] || 'application/octet-stream';
-      res.writeHead(200, { 'Content-Type': tipo });
+      res.writeHead(200, { 'Content-Type': tipo, 'Cache-Control': 'no-store' });
       res.end(datos);
     } catch {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });

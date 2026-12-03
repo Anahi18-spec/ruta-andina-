@@ -92,8 +92,28 @@ export class SistemaGuardado {
     const clave = this._resolverClaveRanura(slotId);
     if (!clave) return false;
     try {
-      const limpio = this.generarDatosLimpios(clave);
-      localStorage.setItem(clave, JSON.stringify(limpio));
+      localStorage.removeItem(clave);
+      if (localStorage.getItem(CLAVE_PERFIL_ACTIVO) === clave) {
+        localStorage.removeItem(CLAVE_PERFIL_ACTIVO);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  static borrarTodoProgreso() {
+    const claves = [
+      CLAVE_PERFIL_ACTIVO,
+      ...Object.values(RANURAS_GUARDADO),
+      'ruta-andina-progreso-v2',
+      'ruta-andina-records-v1',
+      'ruta-andina-mapa-actual-v1'
+    ];
+    try {
+      for (const c of claves) {
+        localStorage.removeItem(c);
+      }
       return true;
     } catch {
       return false;
