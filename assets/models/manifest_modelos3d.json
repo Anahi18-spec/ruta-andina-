@@ -1,0 +1,215 @@
+{
+  "proyecto": "ruta-andina",
+  "lote": 3,
+  "estandar": "GoldSrc-1998-glTF2-Binary",
+  "samplers_forzados": "THREE.NearestFilter (9728)",
+  "total_modelos": 14,
+  "modelos": {
+    "repartidor": {
+      "tipo": "personaje_skinned",
+      "huesos": [
+        "root",
+        "pelvis",
+        "torso",
+        "head",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
+      ],
+      "animaciones": [
+        "Idle",
+        "Walk"
+      ],
+      "sockets": [
+        "socket_sombrero",
+        "socket_mano_der",
+        "socket_mano_izq"
+      ],
+      "ruta": "./assets/models/repartidor.glb",
+      "bytes": 164676,
+      "triangulos": 212,
+      "samplers_nearest": true
+    },
+    "llama_andina": {
+      "tipo": "fauna_skinned",
+      "huesos": [
+        "root",
+        "body",
+        "neck",
+        "head",
+        "leg_fl",
+        "leg_fr",
+        "leg_bl",
+        "leg_br"
+      ],
+      "animaciones": [
+        "Idle",
+        "Walk"
+      ],
+      "sockets": [],
+      "ruta": "./assets/models/llama_andina.glb",
+      "bytes": 161964,
+      "triangulos": 240,
+      "samplers_nearest": true
+    },
+    "sombrero_andino": {
+      "tipo": "accesorio_pivote",
+      "pivote": "base_inferior_centro",
+      "sockets": [],
+      "ruta": "./assets/models/sombrero_andino.glb",
+      "bytes": 136960,
+      "triangulos": 120,
+      "samplers_nearest": true
+    },
+    "la-chatita": {
+      "tipo": "vehiculo",
+      "ruedas": [
+        "rueda_fl",
+        "rueda_fr",
+        "rueda_rl",
+        "rueda_rr"
+      ],
+      "sockets": [
+        "socket_carga_tolva",
+        "socket_sombrero_cabina",
+        "socket_parachoques"
+      ],
+      "ruta": "./assets/models/la-chatita.glb",
+      "bytes": 102340,
+      "triangulos": 264,
+      "samplers_nearest": true
+    },
+    "el-toro": {
+      "tipo": "vehiculo",
+      "ruedas": [
+        "rueda_fl",
+        "rueda_fr",
+        "rueda_rl",
+        "rueda_rr"
+      ],
+      "sockets": [
+        "socket_carga_tolva",
+        "socket_sombrero_cabina",
+        "socket_parachoques"
+      ],
+      "ruta": "./assets/models/el-toro.glb",
+      "bytes": 101968,
+      "triangulos": 264,
+      "samplers_nearest": true
+    },
+    "el-condor": {
+      "tipo": "vehiculo",
+      "ruedas": [
+        "rueda_fl",
+        "rueda_fr",
+        "rueda_rl",
+        "rueda_rr"
+      ],
+      "sockets": [
+        "socket_carga_tolva",
+        "socket_sombrero_cabina",
+        "socket_parachoques"
+      ],
+      "ruta": "./assets/models/el-condor.glb",
+      "bytes": 206612,
+      "triangulos": 240,
+      "samplers_nearest": true
+    },
+    "el-titan": {
+      "tipo": "vehiculo",
+      "ruedas": [
+        "rueda_fl",
+        "rueda_fr",
+        "rueda_rl",
+        "rueda_rr"
+      ],
+      "sockets": [
+        "socket_carga_tolva",
+        "socket_sombrero_cabina",
+        "socket_parachoques"
+      ],
+      "ruta": "./assets/models/el-titan.glb",
+      "bytes": 101628,
+      "triangulos": 264,
+      "samplers_nearest": true
+    },
+    "casa_nivel_1": {
+      "tipo": "hub_casa",
+      "nivel": 1,
+      "sockets": [
+        "socket_fogata",
+        "socket_puerta"
+      ],
+      "ruta": "./assets/models/casa_nivel_1.glb",
+      "bytes": 136488,
+      "triangulos": 166,
+      "samplers_nearest": true
+    },
+    "casa_nivel_2": {
+      "tipo": "hub_casa",
+      "nivel": 2,
+      "sockets": [
+        "socket_garaje",
+        "socket_puerta"
+      ],
+      "ruta": "./assets/models/casa_nivel_2.glb",
+      "bytes": 131940,
+      "triangulos": 116,
+      "samplers_nearest": true
+    },
+    "casa_nivel_3": {
+      "tipo": "hub_casa",
+      "nivel": 3,
+      "sockets": [
+        "socket_taller",
+        "socket_mascota"
+      ],
+      "ruta": "./assets/models/casa_nivel_3.glb",
+      "bytes": 140984,
+      "triangulos": 224,
+      "samplers_nearest": true
+    },
+    "casa_nivel_4": {
+      "tipo": "hub_casa",
+      "nivel": 4,
+      "sockets": [
+        "socket_vitrina_trofeos",
+        "socket_flota_hub"
+      ],
+      "ruta": "./assets/models/casa_nivel_4.glb",
+      "bytes": 147556,
+      "triangulos": 308,
+      "samplers_nearest": true
+    },
+    "cartel_se_busca": {
+      "tipo": "prop_cinematica",
+      "sockets": [],
+      "ruta": "./assets/models/cartel_se_busca.glb",
+      "bytes": 3296,
+      "triangulos": 12,
+      "samplers_nearest": true
+    },
+    "animita_andina": {
+      "tipo": "prop_escenario",
+      "sockets": [],
+      "ruta": "./assets/models/animita_andina.glb",
+      "bytes": 71104,
+      "triangulos": 92,
+      "samplers_nearest": true
+    },
+    "obstaculos_pack": {
+      "tipo": "pack_obstaculos",
+      "submodelos": [
+        "barril_explosivo",
+        "caja_carga",
+        "roca_andina"
+      ],
+      "sockets": [],
+      "ruta": "./assets/models/obstaculos_pack.glb",
+      "bytes": 63072,
+      "triangulos": 76,
+      "samplers_nearest": true
+    }
+  }
+}

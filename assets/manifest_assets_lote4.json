@@ -1,0 +1,128 @@
+{
+  "proyecto": "ruta-andina",
+  "lote": 4,
+  "estandar": "GoldSrc-1998-Definitivo",
+  "resumen": {
+    "modelos_glb_lote4": 13,
+    "texturas_extra_lote4": 7,
+    "audio_wav_lote4": 12,
+    "ui_steam_y_extras": 18
+  },
+  "modelos_lote4": {
+    "perro_pastor": {
+      "tipo": "fauna_skinned",
+      "animaciones": [
+        "Idle",
+        "Walk"
+      ],
+      "ruta": "./assets/models/perro_pastor.glb",
+      "bytes": 148828,
+      "triangulos": 132
+    },
+    "peaton_andino": {
+      "tipo": "npc_skinned",
+      "animaciones": [
+        "Walk"
+      ],
+      "ruta": "./assets/models/peaton_andino.glb",
+      "bytes": 156304,
+      "triangulos": 168
+    },
+    "tren_andino": {
+      "tipo": "trafico_tren",
+      "ruta": "./assets/models/tren_andino.glb",
+      "bytes": 95660,
+      "triangulos": 632
+    },
+    "auto_trafico": {
+      "tipo": "trafico_vehiculo",
+      "ruedas": [
+        "rueda_fl",
+        "rueda_fr",
+        "rueda_rl",
+        "rueda_rr"
+      ],
+      "ruta": "./assets/models/auto_trafico.glb",
+      "bytes": 46768,
+      "triangulos": 104
+    },
+    "vagoneta_mina": {
+      "tipo": "peligro_mina",
+      "ruta": "./assets/models/vagoneta_mina.glb",
+      "bytes": 37232,
+      "triangulos": 176
+    },
+    "puesto_entrega": {
+      "tipo": "puesto_entrega",
+      "sockets": [
+        "socket_banderin"
+      ],
+      "ruta": "./assets/models/puesto_entrega.glb",
+      "bytes": 152112,
+      "triangulos": 80
+    },
+    "arco_aguayo": {
+      "tipo": "prop_fiesta",
+      "ruta": "./assets/models/arco_aguayo.glb",
+      "bytes": 154612,
+      "triangulos": 120
+    },
+    "farol_andino": {
+      "tipo": "prop_iluminacion",
+      "sockets": [
+        "socket_luz_farol"
+      ],
+      "ruta": "./assets/models/farol_andino.glb",
+      "bytes": 12240,
+      "triangulos": 108
+    },
+    "puente_colgante_modulo": {
+      "tipo": "modulo_mapa",
+      "largo_z": 12.0,
+      "ancho_x": 9.2,
+      "ruta": "./assets/models/puente_colgante_modulo.glb",
+      "bytes": 54564,
+      "triangulos": 180
+    },
+    "tunel_mina_modulo": {
+      "tipo": "modulo_mapa",
+      "largo_z": 12.0,
+      "ancho_x": 9.2,
+      "ruta": "./assets/models/tunel_mina_modulo.glb",
+      "bytes": 54120,
+      "triangulos": 168
+    },
+    "arbol_andino_pack": {
+      "tipo": "pack_flora",
+      "submodelos": [
+        "pino_andino",
+        "palmera_dunas",
+        "cactus_sierra",
+        "ichu_mato"
+      ],
+      "ruta": "./assets/models/arbol_andino_pack.glb",
+      "bytes": 70816,
+      "triangulos": 262
+    },
+    "barrera_cruce_tren": {
+      "tipo": "peligro_ferroviario",
+      "nodo_articulado": "brazo_barrera",
+      "ruta": "./assets/models/barrera_cruce_tren.glb",
+      "bytes": 29352,
+      "triangulos": 112
+    },
+    "sombreros_pack": {
+      "tipo": "pack_sombreros",
+      "submodelos": [
+        "gorra-clasica",
+        "chullo-andino",
+        "casco-rally",
+        "sombrero-copa",
+        "corona-dorada"
+      ],
+      "ruta": "./assets/models/sombreros_pack.glb",
+      "bytes": 163208,
+      "triangulos": 352
+    }
+  }
+}

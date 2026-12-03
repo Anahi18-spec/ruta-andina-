@@ -28,7 +28,8 @@ export function resolverRutaArchivo(urlPeticion, raiz = RAIZ) {
   const raizAbsoluta = resolve(raiz);
   const sinConsulta = (urlPeticion || '/').split(/[?#]/, 1)[0];
   const rutaDecodificada = decodeURIComponent(sinConsulta);
-  const rutaRelativa = rutaDecodificada.startsWith('/') ? rutaDecodificada : `/${rutaDecodificada}`;
+  const rutaBase = rutaDecodificada === '/favicon.ico' ? '/favicon.svg' : rutaDecodificada;
+  const rutaRelativa = rutaBase.startsWith('/') ? rutaBase : `/${rutaBase}`;
   const destino = resolve(raizAbsoluta, `.${rutaRelativa}`);
   if (destino !== raizAbsoluta && !destino.startsWith(`${raizAbsoluta}${sep}`)) {
     return null;

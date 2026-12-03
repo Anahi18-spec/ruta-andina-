@@ -1,0 +1,428 @@
+{
+  "proyecto": "ruta-andina",
+  "estandar": "GoldSrc-1998",
+  "politica_texturas": {
+    "minFilter": "THREE.NearestFilter",
+    "magFilter": "THREE.NearestFilter",
+    "generateMipmaps": false,
+    "cssImageRendering": "pixelated"
+  },
+  "lotes": {
+    "textures": {
+      "tex_adobe": {
+        "ruta": "./assets/textures/tex_adobe.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_aguayo": {
+        "ruta": "./assets/textures/tex_aguayo.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_asfalto_andino": {
+        "ruta": "./assets/textures/tex_asfalto_andino.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_calamina_oxidada": {
+        "ruta": "./assets/textures/tex_calamina_oxidada.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_cartel_se_busca": {
+        "ruta": "./assets/textures/tex_cartel_se_busca.png",
+        "ancho": 256,
+        "alto": 160,
+        "modo": "RGB"
+      },
+      "tex_ladrillo_andino": {
+        "ruta": "./assets/textures/tex_ladrillo_andino.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_madera_tolva": {
+        "ruta": "./assets/textures/tex_madera_tolva.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_nieve_huascaran": {
+        "ruta": "./assets/textures/tex_nieve_huascaran.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_piedra_inca": {
+        "ruta": "./assets/textures/tex_piedra_inca.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_roca_canon": {
+        "ruta": "./assets/textures/tex_roca_canon.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_trocha": {
+        "ruta": "./assets/textures/tex_trocha.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      }
+    },
+    "ui/carga_y_taller": {
+      "carga_delicada": {
+        "ruta": "./assets/ui/carga_y_taller/carga_delicada.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "carga_estandar": {
+        "ruta": "./assets/ui/carga_y_taller/carga_estandar.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "carga_explosivo": {
+        "ruta": "./assets/ui/carga_y_taller/carga_explosivo.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "carga_ultra-pesada": {
+        "ruta": "./assets/ui/carga_y_taller/carga_ultra-pesada.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "mejora_bocina-sonica": {
+        "ruta": "./assets/ui/carga_y_taller/mejora_bocina-sonica.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "mejora_neumaticos-todo-clima": {
+        "ruta": "./assets/ui/carga_y_taller/mejora_neumaticos-todo-clima.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "mejora_parachoques-reforzado": {
+        "ruta": "./assets/ui/carga_y_taller/mejora_parachoques-reforzado.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "mejora_red-sujecion": {
+        "ruta": "./assets/ui/carga_y_taller/mejora_red-sujecion.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "mejora_tanque-nitro": {
+        "ruta": "./assets/ui/carga_y_taller/mejora_tanque-nitro.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      }
+    },
+    "ui/casa_hub": {
+      "casa_nivel_1": {
+        "ruta": "./assets/ui/casa_hub/casa_nivel_1.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "casa_nivel_2": {
+        "ruta": "./assets/ui/casa_hub/casa_nivel_2.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "casa_nivel_3": {
+        "ruta": "./assets/ui/casa_hub/casa_nivel_3.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "casa_nivel_4": {
+        "ruta": "./assets/ui/casa_hub/casa_nivel_4.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      }
+    },
+    "ui/hud": {
+      "barra_frenos_termicos": {
+        "ruta": "./assets/ui/hud/barra_frenos_termicos.png",
+        "ancho": 240,
+        "alto": 40,
+        "modo": "RGBA"
+      },
+      "barra_nitro_marco": {
+        "ruta": "./assets/ui/hud/barra_nitro_marco.png",
+        "ancho": 240,
+        "alto": 40,
+        "modo": "RGBA"
+      },
+      "barra_progreso_carga": {
+        "ruta": "./assets/ui/hud/barra_progreso_carga.png",
+        "ancho": 360,
+        "alto": 44,
+        "modo": "RGBA"
+      },
+      "estrella_activa": {
+        "ruta": "./assets/ui/hud/estrella_activa.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "estrella_vacia": {
+        "ruta": "./assets/ui/hud/estrella_vacia.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "icono_bocina": {
+        "ruta": "./assets/ui/hud/icono_bocina.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "icono_cajas": {
+        "ruta": "./assets/ui/hud/icono_cajas.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "icono_clima_lluvia": {
+        "ruta": "./assets/ui/hud/icono_clima_lluvia.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "icono_clima_nieve": {
+        "ruta": "./assets/ui/hud/icono_clima_nieve.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "icono_clima_viento": {
+        "ruta": "./assets/ui/hud/icono_clima_viento.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "icono_dinero_soles": {
+        "ruta": "./assets/ui/hud/icono_dinero_soles.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "icono_frenos_calientes": {
+        "ruta": "./assets/ui/hud/icono_frenos_calientes.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "icono_nitro": {
+        "ruta": "./assets/ui/hud/icono_nitro.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "icono_radar_policia": {
+        "ruta": "./assets/ui/hud/icono_radar_policia.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "icono_reloj_paquete": {
+        "ruta": "./assets/ui/hud/icono_reloj_paquete.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "icono_soroche_altitud": {
+        "ruta": "./assets/ui/hud/icono_soroche_altitud.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "radar_marco": {
+        "ruta": "./assets/ui/hud/radar_marco.png",
+        "ancho": 192,
+        "alto": 192,
+        "modo": "RGBA"
+      },
+      "velocimetro_base": {
+        "ruta": "./assets/ui/hud/velocimetro_base.png",
+        "ancho": 192,
+        "alto": 128,
+        "modo": "RGBA"
+      }
+    },
+    "ui/menus": {
+      "boleta_multa_transito": {
+        "ruta": "./assets/ui/menus/boleta_multa_transito.png",
+        "ancho": 280,
+        "alto": 340,
+        "modo": "RGBA"
+      },
+      "boton_peligro": {
+        "ruta": "./assets/ui/menus/boton_peligro.png",
+        "ancho": 220,
+        "alto": 56,
+        "modo": "RGBA"
+      },
+      "boton_primario_hover": {
+        "ruta": "./assets/ui/menus/boton_primario_hover.png",
+        "ancho": 220,
+        "alto": 56,
+        "modo": "RGBA"
+      },
+      "boton_primario_normal": {
+        "ruta": "./assets/ui/menus/boton_primario_normal.png",
+        "ancho": 220,
+        "alto": 56,
+        "modo": "RGBA"
+      },
+      "fondo_pantalla_carga": {
+        "ruta": "./assets/ui/menus/fondo_pantalla_carga.png",
+        "ancho": 640,
+        "alto": 360,
+        "modo": "RGBA"
+      },
+      "logo_ruta_andina": {
+        "ruta": "./assets/ui/menus/logo_ruta_andina.png",
+        "ancho": 520,
+        "alto": 128,
+        "modo": "RGBA"
+      },
+      "panel_menu_principal": {
+        "ruta": "./assets/ui/menus/panel_menu_principal.png",
+        "ancho": 480,
+        "alto": 320,
+        "modo": "RGBA"
+      },
+      "placa_logro_steam": {
+        "ruta": "./assets/ui/menus/placa_logro_steam.png",
+        "ancho": 360,
+        "alto": 88,
+        "modo": "RGBA"
+      },
+      "tarjeta_ranura_activa": {
+        "ruta": "./assets/ui/menus/tarjeta_ranura_activa.png",
+        "ancho": 256,
+        "alto": 172,
+        "modo": "RGBA"
+      },
+      "tarjeta_ranura_vacia": {
+        "ruta": "./assets/ui/menus/tarjeta_ranura_vacia.png",
+        "ancho": 256,
+        "alto": 172,
+        "modo": "RGBA"
+      }
+    },
+    "ui/retratos": {
+      "rogelio_alerta": {
+        "ruta": "./assets/ui/retratos/rogelio_alerta.webp",
+        "ancho": 416,
+        "alto": 247,
+        "modo": "RGB"
+      },
+      "rogelio_alerta_pantalla": {
+        "ruta": "./assets/ui/retratos/rogelio_alerta_pantalla.webp",
+        "ancho": 388,
+        "alto": 219,
+        "modo": "RGB"
+      },
+      "rogelio_multa": {
+        "ruta": "./assets/ui/retratos/rogelio_multa.webp",
+        "ancho": 414,
+        "alto": 247,
+        "modo": "RGB"
+      },
+      "rogelio_multa_pantalla": {
+        "ruta": "./assets/ui/retratos/rogelio_multa_pantalla.webp",
+        "ancho": 386,
+        "alto": 219,
+        "modo": "RGB"
+      },
+      "rogelio_normal": {
+        "ruta": "./assets/ui/retratos/rogelio_normal.webp",
+        "ancho": 414,
+        "alto": 247,
+        "modo": "RGB"
+      },
+      "rogelio_normal_pantalla": {
+        "ruta": "./assets/ui/retratos/rogelio_normal_pantalla.webp",
+        "ancho": 386,
+        "alto": 219,
+        "modo": "RGB"
+      },
+      "walkie_marco": {
+        "ruta": "./assets/ui/retratos/walkie_marco.png",
+        "ancho": 288,
+        "alto": 192,
+        "modo": "RGBA"
+      }
+    },
+    "ui/vehiculos": {
+      "el-condor": {
+        "ruta": "./assets/ui/vehiculos/el-condor.webp",
+        "ancho": 256,
+        "alto": 160,
+        "modo": "RGBA"
+      },
+      "el-condor_card": {
+        "ruta": "./assets/ui/vehiculos/el-condor_card.webp",
+        "ancho": 314,
+        "alto": 177,
+        "modo": "RGB"
+      },
+      "el-titan": {
+        "ruta": "./assets/ui/vehiculos/el-titan.webp",
+        "ancho": 256,
+        "alto": 160,
+        "modo": "RGBA"
+      },
+      "el-titan_card": {
+        "ruta": "./assets/ui/vehiculos/el-titan_card.webp",
+        "ancho": 302,
+        "alto": 182,
+        "modo": "RGB"
+      },
+      "el-toro": {
+        "ruta": "./assets/ui/vehiculos/el-toro.webp",
+        "ancho": 256,
+        "alto": 160,
+        "modo": "RGBA"
+      },
+      "el-toro_card": {
+        "ruta": "./assets/ui/vehiculos/el-toro_card.webp",
+        "ancho": 311,
+        "alto": 182,
+        "modo": "RGB"
+      },
+      "la-chatita": {
+        "ruta": "./assets/ui/vehiculos/la-chatita.webp",
+        "ancho": 256,
+        "alto": 160,
+        "modo": "RGBA"
+      },
+      "la-chatita_card": {
+        "ruta": "./assets/ui/vehiculos/la-chatita_card.webp",
+        "ancho": 306,
+        "alto": 184,
+        "modo": "RGB"
+      }
+    }
+  }
+}

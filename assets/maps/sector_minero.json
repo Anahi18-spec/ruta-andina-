@@ -1,0 +1,255 @@
+{
+  "id": "sector_minero",
+  "nombre": "Sector Minero Socavón Sur",
+  "version": "1.0.0",
+  "tema": "minero",
+  "biomaAsociado": "mina-de-potosi",
+  "descripcion": "Corredor modular industrial minero con vía de acarreo, viaducto metálico, galería subterránea entibada, bahía de mantenimiento pesado y estación de tolvas.",
+  "paleta": {
+    "asfalto": "#323740",
+    "borde": "#eab308",
+    "muro": "#4b5563",
+    "roca": "#3f3a36",
+    "madera": "#6b4423",
+    "metal": "#475569",
+    "techo": "#334155",
+    "acento": "#facc15",
+    "estacion": "#52525b",
+    "luzEmisiva": "#fef08a",
+    "baliza": "#ef4444"
+  },
+  "spawn": {
+    "posicion": [0, 0, 0],
+    "rotacionY": 0
+  },
+  "nodos": [
+    {
+      "id": "minero_tramo_acarreo",
+      "tipo": "tramo",
+      "posicion": [0, 0, -26],
+      "rotacion": [0, 0, 0],
+      "dimensiones": { "ancho": 14.6, "largo": 38, "alto": 2.6 },
+      "estilo": "minero",
+      "propiedades": {
+        "conRielesLaterales": true,
+        "conBalizas": true,
+        "etiqueta": "Vía de Acarreo Mineral"
+      },
+      "colisiones": [
+        {
+          "id": "minero_acarreo_muro_izq",
+          "offset": [-8.4, 0, 0],
+          "dimensiones": [1.2, 1.6, 36],
+          "etiqueta": "muro_minero"
+        },
+        {
+          "id": "minero_acarreo_muro_der",
+          "offset": [8.4, 0, 0],
+          "dimensiones": [1.2, 1.6, 36],
+          "etiqueta": "muro_minero"
+        }
+      ]
+    },
+    {
+      "id": "minero_tunel_socavon",
+      "tipo": "tunel",
+      "posicion": [0, 0, -76],
+      "rotacion": [0, 0, 0],
+      "dimensiones": { "ancho": 14.8, "largo": 44, "alto": 7.8 },
+      "estilo": "minero",
+      "propiedades": {
+        "arcos": 7,
+        "luminarias": 6,
+        "entibadoMetalico": true,
+        "etiqueta": "Galería Socavón Sur"
+      },
+      "colisiones": [
+        {
+          "id": "minero_socavon_pared_izq",
+          "offset": [-8.2, 0, 0],
+          "dimensiones": [1.6, 7.2, 44],
+          "etiqueta": "pared_socavon"
+        },
+        {
+          "id": "minero_socavon_pared_der",
+          "offset": [8.2, 0, 0],
+          "dimensiones": [1.6, 7.2, 44],
+          "etiqueta": "pared_socavon"
+        }
+      ]
+    },
+    {
+      "id": "minero_puente_viaducto",
+      "tipo": "puente",
+      "posicion": [0, 0, -140],
+      "rotacion": [0, 0, 0],
+      "dimensiones": { "ancho": 14.2, "largo": 42, "alto": 9.8 },
+      "estilo": "minero",
+      "propiedades": {
+        "tipoPuente": "cercha_acero",
+        "torres": 2,
+        "pilaresInferiores": 4,
+        "etiqueta": "Viaducto de Acero"
+      },
+      "colisiones": [
+        {
+          "id": "minero_viaducto_viga_izq",
+          "offset": [-7.6, 0, 0],
+          "dimensiones": [1.0, 2.2, 42],
+          "etiqueta": "viga_viaducto"
+        },
+        {
+          "id": "minero_viaducto_viga_der",
+          "offset": [7.6, 0, 0],
+          "dimensiones": [1.0, 2.2, 42],
+          "etiqueta": "viga_viaducto"
+        }
+      ]
+    },
+    {
+      "id": "minero_zona_mantenimiento_pesado",
+      "tipo": "zona_mantenimiento",
+      "posicion": [12.0, 0, -196],
+      "rotacion": [0, 0, 0],
+      "dimensiones": { "ancho": 9.5, "largo": 26, "alto": 6.0 },
+      "estilo": "minero",
+      "propiedades": {
+        "nombreTaller": "Bahía Maquinaria Pesada",
+        "lado": "derecho",
+        "conPuenteGrua": true
+      },
+      "colisiones": [
+        {
+          "id": "minero_bahia_muro_fondo",
+          "offset": [4.5, 0, 0],
+          "dimensiones": [1.1, 5.2, 24],
+          "etiqueta": "muro_bahia"
+        },
+        {
+          "id": "minero_bahia_columna_norte",
+          "offset": [-3.8, 0, -11.5],
+          "dimensiones": [1.0, 5.2, 1.0],
+          "etiqueta": "columna_bahia"
+        },
+        {
+          "id": "minero_bahia_columna_sur",
+          "offset": [-3.8, 0, 11.5],
+          "dimensiones": [1.0, 5.2, 1.0],
+          "etiqueta": "columna_bahia"
+        }
+      ]
+    },
+    {
+      "id": "minero_tramo_relaves",
+      "tipo": "tramo",
+      "posicion": [0, 0, -236],
+      "rotacion": [0, -0.03, 0],
+      "dimensiones": { "ancho": 14.4, "largo": 36, "alto": 2.6 },
+      "estilo": "minero",
+      "propiedades": {
+        "conRielesLaterales": true,
+        "conBalizas": true,
+        "etiqueta": "Recta de Relaves"
+      },
+      "colisiones": [
+        {
+          "id": "minero_relaves_borde_izq",
+          "offset": [-8.4, 0, 0],
+          "dimensiones": [1.2, 1.6, 34],
+          "etiqueta": "muro_minero"
+        },
+        {
+          "id": "minero_relaves_borde_der",
+          "offset": [8.4, 0, 0],
+          "dimensiones": [1.2, 1.6, 34],
+          "etiqueta": "muro_minero"
+        }
+      ]
+    },
+    {
+      "id": "minero_estacion_tolvas",
+      "tipo": "estacion",
+      "posicion": [-12.5, 0, -278],
+      "rotacion": [0, 0, 0],
+      "dimensiones": { "ancho": 10.5, "largo": 30, "alto": 7.4 },
+      "estilo": "minero",
+      "propiedades": {
+        "nombreEstacion": "Terminal de Tolvas Sur",
+        "lado": "izquierdo",
+        "conTolva": true,
+        "conReflectores": true
+      },
+      "colisiones": [
+        {
+          "id": "minero_estacion_estructura",
+          "offset": [-3.4, 0, 0],
+          "dimensiones": [4.6, 6.4, 26],
+          "etiqueta": "terminal_minera"
+        }
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "id": "trg_minero_socavon_entrada",
+      "tipo": "entrada_tunel",
+      "evento": "alerta_socavon",
+      "nodoId": "minero_tunel_socavon",
+      "posicion": [0, 0, -56],
+      "dimensiones": [12.5, 5.2, 6.0],
+      "rotacionY": 0,
+      "unaVez": false,
+      "cooldown": 3.0,
+      "datos": {
+        "titulo": "Galería Socavón Sur",
+        "mensaje": "Entrando a galería minera: precaución con polvo y visibilidad baja."
+      }
+    },
+    {
+      "id": "trg_minero_viaducto",
+      "tipo": "alerta_puente",
+      "evento": "cruce_viaducto",
+      "nodoId": "minero_puente_viaducto",
+      "posicion": [0, 0, -122],
+      "dimensiones": [11.5, 5.0, 6.5],
+      "rotacionY": 0,
+      "unaVez": false,
+      "cooldown": 3.5,
+      "datos": {
+        "titulo": "Viaducto de Acero",
+        "mensaje": "Estructura metálica pesada: vigila la adherencia en los rieles."
+      }
+    },
+    {
+      "id": "trg_minero_mantenimiento",
+      "tipo": "zona_mantenimiento",
+      "evento": "servicio_maquinaria",
+      "nodoId": "minero_zona_mantenimiento_pesado",
+      "posicion": [8.6, 0, -196],
+      "dimensiones": [6.8, 4.5, 20.0],
+      "rotacionY": 0,
+      "unaVez": false,
+      "cooldown": 4.0,
+      "datos": {
+        "titulo": "Bahía Maquinaria Pesada",
+        "mensaje": "Mantenimiento industrial disponible: enfriando frenos y revisando ejes.",
+        "reparacion": 1
+      }
+    },
+    {
+      "id": "trg_minero_estacion_tolvas",
+      "tipo": "estacion_entrega",
+      "evento": "despacho_mineral",
+      "nodoId": "minero_estacion_tolvas",
+      "posicion": [-8.5, 0, -278],
+      "dimensiones": [7.5, 5.0, 22.0],
+      "rotacionY": 0,
+      "unaVez": false,
+      "cooldown": 4.0,
+      "datos": {
+        "titulo": "Terminal de Tolvas Sur",
+        "mensaje": "Estación minera alcanzada: descarga autorizada en zona de tolvas."
+      }
+    }
+  ]
+}

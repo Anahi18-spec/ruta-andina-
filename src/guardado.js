@@ -7,6 +7,17 @@ export const RANURAS_GUARDADO = Object.freeze({
 });
 
 export class SistemaGuardado {
+  static _resolverClaveRanura(slotId) {
+    if (!slotId || typeof slotId !== 'string') return null;
+    if (Object.prototype.hasOwnProperty.call(RANURAS_GUARDADO, slotId)) {
+      return RANURAS_GUARDADO[slotId];
+    }
+    if (Object.values(RANURAS_GUARDADO).includes(slotId)) {
+      return slotId;
+    }
+    return null;
+  }
+
   static obtenerRanuraActiva() {
     try {
       return localStorage.getItem(CLAVE_PERFIL_ACTIVO) || RANURAS_GUARDADO.SLOT_1;
@@ -16,9 +27,10 @@ export class SistemaGuardado {
   }
 
   static establecerRanuraActiva(slotId) {
-    if (!Object.values(RANURAS_GUARDADO).includes(slotId)) return false;
+    const clave = this._resolverClaveRanura(slotId);
+    if (!clave) return false;
     try {
-      localStorage.setItem(CLAVE_PERFIL_ACTIVO, slotId);
+      localStorage.setItem(CLAVE_PERFIL_ACTIVO, clave);
       return true;
     } catch {
       return false;
@@ -26,12 +38,16 @@ export class SistemaGuardado {
   }
 
   static generarDatosLimpios(slotId) {
+    const clave = this._resolverClaveRanura(slotId) || RANURAS_GUARDADO.SLOT_1;
     return {
-      slotId,
+      slotId: clave,
       creadoEn: Date.now(),
       actualizadoEn: Date.now(),
       progresoCasa: 1,
+      nivelCasa: 1,
       dinero: 50,
+      mapaActual: 'valle-del-condor',
+      entregasTotales: 0,
       vehiculoActual: 'la-chatita',
       logrosDesbloqueados: [],
       recordsMapas: {},
@@ -45,25 +61,27 @@ export class SistemaGuardado {
   }
 
   static cargarDatosRanura(slotId) {
-    if (!Object.values(RANURAS_GUARDADO).includes(slotId)) return null;
+    const clave = this._resolverClaveRanura(slotId);
+    if (!clave) return null;
     try {
-      const datosRaw = localStorage.getItem(slotId);
+      const datosRaw = localStorage.getItem(clave);
       if (!datosRaw) {
-        const nuevoPerfil = this.generarDatosLimpios(slotId);
-        this.guardarDatosRanura(slotId, nuevoPerfil);
+        const nuevoPerfil = this.generarDatosLimpios(clave);
+        this.guardarDatosRanura(clave, nuevoPerfil);
         return nuevoPerfil;
       }
       return JSON.parse(datosRaw);
     } catch {
-      return this.generarDatosLimpios(slotId);
+      return this.generarDatosLimpios(clave);
     }
   }
 
   static guardarDatosRanura(slotId, datos) {
-    if (!Object.values(RANURAS_GUARDADO).includes(slotId)) return false;
+    const clave = this._resolverClaveRanura(slotId);
+    if (!clave || !datos || typeof datos !== 'object') return false;
     try {
       datos.actualizadoEn = Date.now();
-      localStorage.setItem(slotId, JSON.stringify(datos));
+      localStorage.setItem(clave, JSON.stringify(datos));
       return true;
     } catch {
       return false;
@@ -71,10 +89,11 @@ export class SistemaGuardado {
   }
 
   static borrarRanura(slotId) {
-    if (!Object.values(RANURAS_GUARDADO).includes(slotId)) return false;
+    const clave = this._resolverClaveRanura(slotId);
+    if (!clave) return false;
     try {
-      const limpio = this.generarDatosLimpios(slotId);
-      localStorage.setItem(slotId, JSON.stringify(limpio));
+      const limpio = this.generarDatosLimpios(clave);
+      localStorage.setItem(clave, JSON.stringify(limpio));
       return true;
     } catch {
       return false;
@@ -82,23 +101,51 @@ export class SistemaGuardado {
   }
 
   static obtenerCatalogoRanuras() {
-    return Object.values(RANURAS_GUARDADO).map((slotId, indice) => {
+    return Object.entries(RANURAS_GUARDADO).map(([id, slotId], indice) => {
       try {
         const datosRaw = localStorage.getItem(slotId);
         if (!datosRaw) {
-          return { slotId, numero: indice + 1, esNueva: true, dinero: 50, progresoCasa: 1 };
+          return {
+            id,
+            slotId,
+            numero: indice + 1,
+            esNueva: true,
+            ocupada: false,
+            dinero: 50,
+            progresoCasa: 1,
+            nivelCasa: 1,
+            mapaActual: 'valle-del-condor',
+            entregas: 0
+          };
         }
         const datos = JSON.parse(datosRaw);
         return {
+          id,
           slotId,
           numero: indice + 1,
           esNueva: false,
-          dinero: datos.dinero,
-          progresoCasa: datos.progresoCasa,
-          actualizadoEn: datos.actualizadoEn
+          ocupada: true,
+          dinero: Number(datos.dinero ?? 50),
+          progresoCasa: Number(datos.progresoCasa ?? datos.nivelCasa ?? 1),
+          nivelCasa: Number(datos.nivelCasa ?? datos.progresoCasa ?? 1),
+          mapaActual: datos.mapaActual || 'valle-del-condor',
+          entregas: Number(datos.entregasTotales ?? 0),
+          actualizadoEn: datos.actualizadoEn,
+          datos
         };
       } catch {
-        return { slotId, numero: indice + 1, esNueva: true, dinero: 50, progresoCasa: 1 };
+        return {
+          id,
+          slotId,
+          numero: indice + 1,
+          esNueva: true,
+          ocupada: false,
+          dinero: 50,
+          progresoCasa: 1,
+          nivelCasa: 1,
+          mapaActual: 'valle-del-condor',
+          entregas: 0
+        };
       }
     });
   }

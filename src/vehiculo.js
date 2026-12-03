@@ -1,5 +1,23 @@
 import * as THREE from 'three';
 import { crearCajaAABB, ESCALA_HITBOX_OBB } from './colisiones.js';
+import { GoldSrcMaterialFactory } from './goldsrc.js';
+import {
+  GltfModelNormalizer,
+  SkeletonRigController,
+  PivotSocketRegistry,
+  PERFILES_RIG_VEHICULO,
+  crearRigRepartidorProcedural
+} from './animacion_rig.js';
+import {
+  calcularDerrapeSlipAngle,
+  ThermalBrakeSystem,
+  AltitudeHypoxia,
+  calcularAltitudBioma,
+  estimarMarchaPorVelocidad,
+  ETAPAS_FRENO_MOTOR
+} from './fisica_andina.js';
+import { TuneoChichaVisuals } from './radio_chicha.js';
+import { catalogoAssets } from './catalogo_assets.js';
 
 export const MODOS_CAMARA = ['dinamica', 'carga', 'panoramica'];
 
@@ -279,10 +297,7 @@ function crearTexturaMaderaTolva(registrar) {
     ctx.fill();
   }
   const textura = new THREE.CanvasTexture(canvas);
-  textura.colorSpace = THREE.SRGBColorSpace;
-  textura.wrapS = THREE.RepeatWrapping;
-  textura.wrapT = THREE.RepeatWrapping;
-  textura.needsUpdate = true;
+  GoldSrcMaterialFactory.GoldSrcTexturePolicy(textura, { esColor: true, repetir: true });
   return registrar(textura);
 }
 
@@ -326,8 +341,7 @@ function crearTexturaCajaFragil(registrar) {
   ctx.fill();
 
   const textura = new THREE.CanvasTexture(canvas);
-  textura.colorSpace = THREE.SRGBColorSpace;
-  textura.needsUpdate = true;
+  GoldSrcMaterialFactory.GoldSrcTexturePolicy(textura, { esColor: true });
   return registrar(textura);
 }
 
@@ -345,9 +359,7 @@ function crearTexturaBandaNeumatico(registrar) {
     ctx.fillRect(74, y + 18, 44, 14);
   }
   const textura = new THREE.CanvasTexture(canvas);
-  textura.colorSpace = THREE.SRGBColorSpace;
-  textura.wrapS = THREE.RepeatWrapping;
-  textura.wrapT = THREE.RepeatWrapping;
+  GoldSrcMaterialFactory.GoldSrcTexturePolicy(textura, { esColor: true, repetir: true });
   textura.repeat.set(1, 3);
   textura.needsUpdate = true;
   return registrar(textura);
@@ -429,6 +441,8 @@ export function crearVehiculo(scene, opciones = {}) {
     typeof opciones.alRomperCargaDelicada === 'function' ? opciones.alRomperCargaDelicada : null;
   const alEntregarTecla = typeof opciones.alEntregarTecla === 'function' ? opciones.alEntregarTecla : null;
   const registrarComoPrincipal = opciones.registrarComoPrincipal !== false;
+  const catalogoVehiculo = opciones.catalogoAssets || catalogoAssets;
+  const cargarGLBAutomatico = opciones.cargarGLBAutomatico !== false;
   const posicionBase =
     opciones.posicionInicial && typeof opciones.posicionInicial === 'object'
       ? {
@@ -498,8 +512,36 @@ export function crearVehiculo(scene, opciones = {}) {
     slowMoTiempo: 0,
     slowMoEscala: 1,
     hitStopTiempo: 0,
-    alturaAnterior: 0
+    alturaAnterior: 0,
+    slipAngleRad: 0,
+    slipAngleDeg: 0,
+    intensidadDerrape: 0,
+    frenoMotorEtapa: ETAPAS_FRENO_MOTOR.OFF,
+    frenoMotorActivo: false,
+    temperaturaFrenosC: 45,
+    fadeFrenos: 0,
+    frenosFallados: false,
+    brilloFrenos: 0,
+    humoFrenos: 0,
+    marchaActual: 1,
+    marchaRecomendada: 4,
+    altitudMsnm: 3350,
+    sorocheActivo: false,
+    factorPotenciaAltitud: 1,
+    bandaAltitud: 'Quechua',
+    sacudidaExterna: 0,
+    fuerzaLateralEvento: 0,
+    factorFriccionEvento: 1,
+    factorVelocidadEvento: 1,
+    tickFisica: 0
   };
+
+  const sistemaFrenos = new ThermalBrakeSystem();
+  let estadoFrenos = sistemaFrenos.createState({ classId: 'la-chatita', engineBrakeStage: ETAPAS_FRENO_MOTOR.OFF });
+  const sistemaSoroche = new AltitudeHypoxia();
+  let estadoSoroche = sistemaSoroche.createState({ nitroInstalled: true, nitroTank: 100 });
+  const tuneoChicha = new TuneoChichaVisuals({ vehicleClass: 'la-chatita' });
+  let tiempoHumoFrenos = 0;
 
   let specVehiculo = FLOTA_VEHICULOS['la-chatita'];
   let specCarga = TIPOS_CARGA_VEHICULO.estandar;
@@ -512,6 +554,7 @@ export function crearVehiculo(scene, opciones = {}) {
   let tiempoHumo = 0;
   let tiempoPolvo = 0;
   let tiempoTurboFx = 0;
+  let ultimoPasoRig = 1 / 60;
   let bocinaPresionadaInput = false;
   let camaraPresionadaInput = false;
 
@@ -524,12 +567,48 @@ export function crearVehiculo(scene, opciones = {}) {
   const grupo = new THREE.Group();
   const carroceriaGrupo = new THREE.Group();
   const modeloVehiculoGrupo = new THREE.Group();
+  const modeloVehiculoGLBGrupo = new THREE.Group();
+  modeloVehiculoGLBGrupo.name = 'modelo_vehiculo_glb';
   const mejorasGrupo = new THREE.Group();
   const ruedasContenedorGrupo = new THREE.Group();
+  const ruedasProceduralesGrupo = new THREE.Group();
+  ruedasProceduralesGrupo.name = 'ruedas_vehiculo_procedural';
+  const ruedasGLBGrupo = new THREE.Group();
+  ruedasGLBGrupo.name = 'ruedas_vehiculo_glb';
+  ruedasContenedorGrupo.add(ruedasProceduralesGrupo);
+  ruedasContenedorGrupo.add(ruedasGLBGrupo);
   carroceriaGrupo.add(modeloVehiculoGrupo);
+  carroceriaGrupo.add(modeloVehiculoGLBGrupo);
   carroceriaGrupo.add(mejorasGrupo);
+  tuneoChicha.applyToMesh(carroceriaGrupo, THREE);
   grupo.add(carroceriaGrupo);
   grupo.add(ruedasContenedorGrupo);
+
+  let tokenModeloVehiculoGLB = 0;
+  let modeloVehiculoGLBActivo = null;
+  let vehiculoGLBIdActual = null;
+  let ruedasGLB = [];
+  let pivotesRuedasGLB = [];
+  let pivotesDelanterosGLB = [];
+  let socketsVehiculoGLB = {};
+  let materialesCarroceriaGLB = [];
+  let materialesAcentoGLB = [];
+  let cargaTolvaGLBContenedor = null;
+  let sombreroCabinaGLBContenedor = null;
+  let sombreroCabinaGLBActivo = null;
+  let sombreroCabinaGLBId = null;
+  let tokenSombreroCabinaGLB = 0;
+  let promesaSombreroCabinaGLB = null;
+  let parachoquesGLBContenedor = null;
+  let promesaVehiculoGLB = null;
+
+  const OFFSET_Y_SOMBRERO_GLB = Object.freeze({
+    'gorra-clasica': 0.03,
+    'chullo-andino': 0.16,
+    'casco-rally': 0.03,
+    'sombrero-copa': 0.03,
+    'corona-dorada': 0.03
+  });
 
   const efectosGrupo = new THREE.Group();
   if (scene && typeof scene.add === 'function') {
@@ -541,74 +620,66 @@ export function crearVehiculo(scene, opciones = {}) {
   const texturaCaja = crearTexturaCajaFragil(registrar);
   const texturaNeumatico = crearTexturaBandaNeumatico(registrar);
 
-  const materialChasis = registrar(new THREE.MeshStandardMaterial({ color: 0x263849, roughness: 0.72, metalness: 0.15 }));
-  const materialCarroceriaPrimaria = registrar(new THREE.MeshStandardMaterial({ color: 0xf27f24, roughness: 0.42, metalness: 0.08 }));
-  const materialCarroceriaCrema = registrar(new THREE.MeshStandardMaterial({ color: 0xfff3d9, roughness: 0.44, metalness: 0.04 }));
-  const materialFranja = registrar(new THREE.MeshStandardMaterial({ color: 0xd9383a, roughness: 0.46, metalness: 0.06 }));
-  const materialCromo = registrar(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.88 }));
+  const materialChasis = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x263849 }));
+  const materialCarroceriaPrimaria = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xf27f24 }));
+  const materialCarroceriaCrema = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xfff3d9 }));
+  const materialFranja = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xd9383a }));
+  const materialCromo = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xe2e8f0 }));
   const materialVidrio = registrar(
-    new THREE.MeshStandardMaterial({
+    GoldSrcMaterialFactory.crearMaterialDifuso({
       color: 0x8be2ff,
-      roughness: 0.12,
-      metalness: 0.18,
       transparent: true,
       opacity: 0.42
     })
   );
   const materialMadera = registrar(
-    new THREE.MeshStandardMaterial({
+    GoldSrcMaterialFactory.crearMaterialDifuso({
       color: texturaMadera ? 0xffffff : 0xa46c3a,
-      map: texturaMadera || null,
-      roughness: 0.78
+      map: texturaMadera || null
     })
   );
   const materialFaro = registrar(
-    new THREE.MeshStandardMaterial({
+    GoldSrcMaterialFactory.crearMaterialDifuso({
       color: 0xfff8cc,
       emissive: 0xffe58f,
-      emissiveIntensity: 1.6,
-      roughness: 0.2
+      emissiveIntensity: 1.6
     })
   );
   const materialLuzFreno = registrar(
-    new THREE.MeshStandardMaterial({
+    GoldSrcMaterialFactory.crearMaterialDifuso({
       color: 0x881313,
       emissive: 0xff2222,
-      emissiveIntensity: 0.35,
-      roughness: 0.25
+      emissiveIntensity: 0.35
     })
   );
   const materialLuzReversa = registrar(
-    new THREE.MeshStandardMaterial({
+    GoldSrcMaterialFactory.crearMaterialDifuso({
       color: 0xcbd5e1,
       emissive: 0xf8fafc,
-      emissiveIntensity: 0.12,
-      roughness: 0.2
+      emissiveIntensity: 0.12
     })
   );
   const materialNeumatico = registrar(
-    new THREE.MeshStandardMaterial({
+    GoldSrcMaterialFactory.crearMaterialDifuso({
       color: texturaNeumatico ? 0xffffff : 0x20252a,
-      map: texturaNeumatico || null,
-      roughness: 0.9
+      map: texturaNeumatico || null
     })
   );
-  const materialAro = registrar(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28, metalness: 0.6 }));
-  const materialTuerca = registrar(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.45 }));
+  const materialAro = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xf8fafc }));
+  const materialTuerca = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xf59e0b }));
   const materialCaja = registrar(
-    new THREE.MeshStandardMaterial({
+    GoldSrcMaterialFactory.crearMaterialDifuso({
       color: texturaCaja ? 0xffffff : 0xd39e5d,
-      map: texturaCaja || null,
-      roughness: 0.78
+      map: texturaCaja || null
     })
   );
-  const materialTapaCaja = registrar(new THREE.MeshStandardMaterial({ color: 0xe6bf82, roughness: 0.72 }));
-  const materialCintaCaja = registrar(new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.55 }));
-  const materialPiel = registrar(new THREE.MeshStandardMaterial({ color: 0xffcfa3, roughness: 0.62 }));
-  const materialChaleco = registrar(new THREE.MeshStandardMaterial({ color: 0x0ea5a4, roughness: 0.58 }));
-  const materialGorra = registrar(new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.48 }));
-  const materialOjo = registrar(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.3 }));
-  const materialVolante = registrar(new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.65 }));
+  const materialTapaCaja = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xe6bf82 }));
+  const materialCintaCaja = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xef4444 }));
+  const materialPiel = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xffcfa3 }));
+  const materialChaleco = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x0ea5a4 }));
+  const materialGorra = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xe11d48 }));
+  const materialOjo = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x111827 }));
+  const materialVolante = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x1f2937 }));
   const materialOndaBocina = registrar(
     new THREE.MeshBasicMaterial({
       color: 0xfef08a,
@@ -618,45 +689,41 @@ export function crearVehiculo(scene, opciones = {}) {
       depthWrite: false
     })
   );
-  const materialBarrilRojo = registrar(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42, metalness: 0.25 }));
-  const materialBarrilAmarillo = registrar(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45, metalness: 0.15 }));
+  const materialBarrilRojo = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xdc2626 }));
+  const materialBarrilAmarillo = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xfacc15 }));
   const materialLedExplosivo = registrar(
-    new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff0000, emissiveIntensity: 2.2, roughness: 0.2 })
+    GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xff2222, emissive: 0xff0000, emissiveIntensity: 2.2 })
   );
-  const materialOroInca = registrar(new THREE.MeshStandardMaterial({ color: 0xd4a017, roughness: 0.28, metalness: 0.78 }));
-  const materialAceroPesado = registrar(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.48, metalness: 0.65 }));
+  const materialOroInca = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xd4a017 }));
+  const materialAceroPesado = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x334155 }));
   const materialCristalVip = registrar(
-    new THREE.MeshStandardMaterial({
+    GoldSrcMaterialFactory.crearMaterialDifuso({
       color: 0xbaf2ff,
-      roughness: 0.08,
-      metalness: 0.12,
       transparent: true,
       opacity: 0.62
     })
   );
-  const materialLazoVip = registrar(new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.45 }));
-  const materialGrieta = registrar(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 }));
-  const materialRedSujecion = registrar(new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 }));
-  const materialNitroAzul = registrar(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.25, metalness: 0.7 }));
+  const materialLazoVip = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xec4899 }));
+  const materialGrieta = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x0f172a }));
+  const materialRedSujecion = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xf97316 }));
+  const materialNitroAzul = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x0284c7 }));
   const materialEscudoBrillo = registrar(
-    new THREE.MeshStandardMaterial({
+    GoldSrcMaterialFactory.crearMaterialDifuso({
       color: 0x38bdf8,
       emissive: 0x0ea5e9,
-      emissiveIntensity: 0.85,
-      roughness: 0.25,
-      metalness: 0.8
+      emissiveIntensity: 0.85
     })
   );
-  const materialChullo = registrar(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.82 }));
-  const materialChulloBanda = registrar(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.78 }));
-  const materialCasco = registrar(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.26, metalness: 0.2 }));
-  const materialVisor = registrar(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.14, metalness: 0.85 }));
-  const materialCopa = registrar(new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.65 }));
+  const materialChullo = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xb91c1c }));
+  const materialChulloBanda = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xfacc15 }));
+  const materialCasco = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xf8fafc }));
+  const materialVisor = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x0f172a }));
+  const materialCopa = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x18181b }));
   const materialCorona = registrar(
-    new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xb45309, emissiveIntensity: 0.35, roughness: 0.2, metalness: 0.9 })
+    GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xfbbf24, emissive: 0xb45309, emissiveIntensity: 0.35 })
   );
-  const materialAmortiguador = registrar(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.45 }));
-  const materialNeumaticoClima = registrar(new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.45, metalness: 0.35 }));
+  const materialAmortiguador = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xfacc15 }));
+  const materialNeumaticoClima = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x38bdf8 }));
 
   function limpiarGrupo(objetivo) {
     while (objetivo.children.length > 0) {
@@ -678,23 +745,59 @@ export function crearVehiculo(scene, opciones = {}) {
   conductorGrupo.position.set(-0.34, 1.18, -0.32);
   carroceriaGrupo.add(conductorGrupo);
 
-  const torso = crearMesh(new THREE.CapsuleGeometry(0.19, 0.22, 6, 10), materialChaleco, conductorGrupo);
-  torso.position.set(0, 0.24, 0);
+  const normalizadorGltf = new GltfModelNormalizer();
+  let rigRepartidor = crearRigRepartidorProcedural({
+    modo: 'conduccion',
+    colorChaleco: 0x0ea5e9,
+    colorPiel: 0xffd2ad,
+    colorOjo: 0x1e293b,
+    registrar
+  });
+  let rigControladorActivo = rigRepartidor.controlador;
+  let pivotSockets = rigRepartidor.sockets;
+  let modeloGltfRepartidor = null;
+  conductorGrupo.add(rigRepartidor.raiz);
 
   const cabezaGrupo = new THREE.Group();
-  cabezaGrupo.position.set(0, 0.52, 0);
-  conductorGrupo.add(cabezaGrupo);
-
-  crearMesh(new THREE.SphereGeometry(0.18, 12, 12), materialPiel, cabezaGrupo);
-
-  for (const x of [-0.06, 0.06]) {
-    const ojo = crearMesh(new THREE.SphereGeometry(0.026, 8, 8), materialOjo, cabezaGrupo, false);
-    ojo.position.set(x, 0.03, -0.16);
+  const huesoCabezaBase = rigRepartidor.huesoCabeza;
+  if (huesoCabezaBase) {
+    cabezaGrupo.position.set(0, 0, 0);
+    huesoCabezaBase.add(cabezaGrupo);
+  } else {
+    const torso = crearMesh(new THREE.CapsuleGeometry(0.19, 0.22, 6, 10), materialChaleco, conductorGrupo);
+    torso.position.set(0, 0.24, 0);
+    cabezaGrupo.position.set(0, 0.52, 0);
+    conductorGrupo.add(cabezaGrupo);
+    crearMesh(new THREE.SphereGeometry(0.18, 12, 12), materialPiel, cabezaGrupo);
+    for (const x of [-0.06, 0.06]) {
+      const ojo = crearMesh(new THREE.SphereGeometry(0.026, 8, 8), materialOjo, cabezaGrupo, false);
+      ojo.position.set(x, 0.03, -0.16);
+    }
   }
 
-  const sombreroGrupo = new THREE.Group();
-  sombreroGrupo.position.set(0, 0.12, 0);
-  cabezaGrupo.add(sombreroGrupo);
+  const socketSombreroInicial = pivotSockets.obtenerSocket('sombrero');
+  const sombreroGrupo = socketSombreroInicial ? socketSombreroInicial.pivote : new THREE.Group();
+  if (!socketSombreroInicial) {
+    sombreroGrupo.position.set(0, 0.12, 0);
+    cabezaGrupo.add(sombreroGrupo);
+    pivotSockets.registrarSocket('sombrero', {
+      categoria: 'sombrero',
+      padre: cabezaGrupo,
+      pivote: sombreroGrupo,
+      offsetLocal: { x: 0, y: 0.12, z: 0 }
+    });
+  }
+
+  const perfilRigInicial = PERFILES_RIG_VEHICULO['la-chatita'];
+  for (let i = 0; i < RANURAS_CAJAS.length; i++) {
+    const ranura = RANURAS_CAJAS[i];
+    pivotSockets.registrarSocket(`carga_${i}`, {
+      categoria: 'carga',
+      padre: carroceriaGrupo,
+      offsetLocal: { x: ranura.x, y: ranura.y, z: ranura.z },
+      limitesAntiClipping: perfilRigInicial.limitesCarga
+    });
+  }
 
   function construirSombrero3D(sombreroId = 'gorra-clasica') {
     limpiarGrupo(sombreroGrupo);
@@ -710,6 +813,7 @@ export function crearVehiculo(scene, opciones = {}) {
         const orejera = crearMesh(new THREE.BoxGeometry(0.05, 0.16, 0.09), materialChullo, sombreroGrupo);
         orejera.position.set(sx, -0.07, 0.01);
       }
+      pivotSockets.validarYCorregirSocket('sombrero');
       return;
     }
     if (estado.sombreroId === 'casco-rally') {
@@ -719,6 +823,7 @@ export function crearVehiculo(scene, opciones = {}) {
       visor.position.set(0, 0.01, -0.15);
       const franjaCasco = crearMesh(new THREE.BoxGeometry(0.06, 0.22, 0.34), materialFranja, sombreroGrupo);
       franjaCasco.position.set(0, 0.11, 0.01);
+      pivotSockets.validarYCorregirSocket('sombrero');
       return;
     }
     if (estado.sombreroId === 'sombrero-copa') {
@@ -728,6 +833,7 @@ export function crearVehiculo(scene, opciones = {}) {
       cilindro.position.set(0, 0.17, 0);
       const cinta = crearMesh(new THREE.CylinderGeometry(0.162, 0.162, 0.05, 14), materialCorona, sombreroGrupo);
       cinta.position.set(0, 0.06, 0);
+      pivotSockets.validarYCorregirSocket('sombrero');
       return;
     }
     if (estado.sombreroId === 'corona-dorada') {
@@ -740,12 +846,14 @@ export function crearVehiculo(scene, opciones = {}) {
       }
       const gema = crearMesh(new THREE.OctahedronGeometry(0.045, 0), materialLazoVip, sombreroGrupo);
       gema.position.set(0, 0.06, -0.18);
+      pivotSockets.validarYCorregirSocket('sombrero');
       return;
     }
     const copaGorra = crearMesh(new THREE.CylinderGeometry(0.15, 0.18, 0.12, 12), materialGorra, sombreroGrupo);
     copaGorra.position.set(0, 0.05, 0);
     const viseraGorra = crearMesh(new THREE.BoxGeometry(0.24, 0.04, 0.18), materialGorra, sombreroGrupo);
     viseraGorra.position.set(0, 0.0, -0.14);
+    pivotSockets.validarYCorregirSocket('sombrero');
   }
 
   const volanteGrupo = new THREE.Group();
@@ -777,7 +885,7 @@ export function crearVehiculo(scene, opciones = {}) {
   const pivotesDelanteros = [];
 
   function reconstruirRuedas(cfgVehiculo) {
-    limpiarGrupo(ruedasContenedorGrupo);
+    limpiarGrupo(ruedasProceduralesGrupo);
     ruedas.length = 0;
     pivotesRuedas.length = 0;
     pivotesDelanteros.length = 0;
@@ -818,7 +926,7 @@ export function crearVehiculo(scene, opciones = {}) {
       }
 
       pivote.add(rueda);
-      ruedasContenedorGrupo.add(pivote);
+      ruedasProceduralesGrupo.add(pivote);
 
       ruedas.push(rueda);
       pivotesRuedas.push({ pivote, cfg, radio });
@@ -826,6 +934,7 @@ export function crearVehiculo(scene, opciones = {}) {
         pivotesDelanteros.push(pivote);
       }
     }
+    ruedasProceduralesGrupo.visible = !modeloVehiculoGLBActivo;
   }
 
   function construirModeloLaChatita() {
@@ -1240,12 +1349,298 @@ export function crearVehiculo(scene, opciones = {}) {
 
     const factorBocina = nivelBocina === 0 ? 1 : 1.5 + nivelBocina * 0.5;
     estado.radioOndaBocina = Number((10 * factorBocina).toFixed(1));
+    sincronizarParachoquesSocketGLB();
+  }
+
+  function aplicarPinturaAModeloGLB(pinturaId = estado.pinturaId) {
+    const paleta = PALETAS_PINTURA_VEHICULO[pinturaId] || PALETAS_PINTURA_VEHICULO['naranja-andino'];
+    for (const mat of materialesCarroceriaGLB) {
+      if (mat && mat.color && typeof mat.color.setHex === 'function') {
+        mat.color.setHex(paleta.primario);
+        mat.needsUpdate = true;
+      }
+    }
+    for (const mat of materialesAcentoGLB) {
+      if (mat && mat.color && typeof mat.color.setHex === 'function') {
+        mat.color.setHex(paleta.franja);
+        mat.needsUpdate = true;
+      }
+    }
+  }
+
+  function sincronizarSombreroCabinaGLB() {
+    if (!sombreroCabinaGLBContenedor) {
+      sombreroCabinaGLBActivo = null;
+      sombreroCabinaGLBId = null;
+      promesaSombreroCabinaGLB = Promise.resolve(null);
+      return promesaSombreroCabinaGLB;
+    }
+    const sombreroObjetivo = SOMBREROS_CONDUCTOR.includes(estado.sombreroId) ? estado.sombreroId : 'gorra-clasica';
+    const token = ++tokenSombreroCabinaGLB;
+    limpiarGrupo(sombreroCabinaGLBContenedor);
+    sombreroCabinaGLBActivo = null;
+    sombreroCabinaGLBId = null;
+
+    let fallbackClon = null;
+    if (sombreroGrupo && sombreroGrupo.children.length > 0) {
+      fallbackClon = sombreroGrupo.clone(true);
+      fallbackClon.name = `sombrero_${sombreroObjetivo}_fallback`;
+      fallbackClon.position.set(0, 0.04, 0);
+      fallbackClon.rotation.set(0, 0, 0);
+      fallbackClon.scale.setScalar(1.35);
+      GoldSrcMaterialFactory.aplicarPoliticaEscena(fallbackClon);
+      sombreroCabinaGLBContenedor.add(fallbackClon);
+    }
+
+    if (pivotSockets.tieneSocket('socket_sombrero_cabina')) {
+      pivotSockets.validarYCorregirSocket('socket_sombrero_cabina');
+    }
+
+    if (!catalogoVehiculo || typeof catalogoVehiculo.obtenerSubmodeloPackGLB !== 'function') {
+      promesaSombreroCabinaGLB = Promise.resolve({ ok: false, usandoFallbackProcedural: true, sombreroId: sombreroObjetivo });
+      return promesaSombreroCabinaGLB;
+    }
+
+    promesaSombreroCabinaGLB = catalogoVehiculo
+      .obtenerSubmodeloPackGLB('sombrerosPack', sombreroObjetivo, {
+        centrarOrigen: true,
+        reiniciarRotacion: true
+      })
+      .then((res) => {
+        if (token !== tokenSombreroCabinaGLB || !sombreroCabinaGLBContenedor || estado.sombreroId !== sombreroObjetivo) {
+          return { ok: false, usandoFallbackProcedural: true, sombreroId: sombreroObjetivo, motivo: 'carga-obsoleta' };
+        }
+        if (!res || !res.escena) {
+          return { ok: false, usandoFallbackProcedural: true, sombreroId: sombreroObjetivo, motivo: 'submodelo-vacio' };
+        }
+        const glbSombrero = res.escena;
+        glbSombrero.name = `sombrero_${sombreroObjetivo}_glb`;
+        const escalaSombrero = 1.25;
+        const offsetY = (OFFSET_Y_SOMBRERO_GLB[sombreroObjetivo] ?? 0.03) * escalaSombrero;
+        glbSombrero.position.set(0, offsetY, 0);
+        glbSombrero.rotation.set(0, 0, 0);
+        glbSombrero.scale.setScalar(escalaSombrero);
+        GltfModelNormalizer.normalizarMatricesLocales(glbSombrero);
+        GoldSrcMaterialFactory.aplicarPoliticaEscena(glbSombrero);
+        if (fallbackClon) {
+          fallbackClon.visible = false;
+        }
+        sombreroCabinaGLBContenedor.add(glbSombrero);
+        sombreroCabinaGLBActivo = glbSombrero;
+        sombreroCabinaGLBId = sombreroObjetivo;
+        if (pivotSockets.tieneSocket('socket_sombrero_cabina')) {
+          pivotSockets.validarYCorregirSocket('socket_sombrero_cabina');
+        }
+        return {
+          ok: true,
+          usandoFallbackProcedural: false,
+          sombreroId: sombreroObjetivo,
+          offsetY
+        };
+      })
+      .catch(() => ({
+        ok: false,
+        usandoFallbackProcedural: true,
+        sombreroId: sombreroObjetivo,
+        motivo: 'error-carga-sombrero'
+      }));
+
+    return promesaSombreroCabinaGLB;
+  }
+
+  function sincronizarParachoquesSocketGLB() {
+    if (!parachoquesGLBContenedor) {
+      return;
+    }
+    limpiarGrupo(parachoquesGLBContenedor);
+    const nivelParachoques = estado.mejoras['parachoques-reforzado'] || 0;
+    if (nivelParachoques <= 0) {
+      return;
+    }
+    const matDefensa = estado.escudoParachoquesRestante > 0 ? materialEscudoBrillo : materialCromo;
+    const barraInf = crearMesh(new THREE.CapsuleGeometry(0.085, 1.85, 6, 10), matDefensa, parachoquesGLBContenedor);
+    barraInf.rotation.z = Math.PI * 0.5;
+    barraInf.position.set(0, 0.08, 0.06);
+    const barraSup = crearMesh(new THREE.CapsuleGeometry(0.07, 1.48, 6, 10), matDefensa, parachoquesGLBContenedor);
+    barraSup.rotation.z = Math.PI * 0.5;
+    barraSup.position.set(0, 0.46, 0.06);
+    for (const sx of [-0.58, 0.58]) {
+      const poste = crearMesh(new THREE.CylinderGeometry(0.05, 0.06, 0.48, 8), matDefensa, parachoquesGLBContenedor);
+      poste.position.set(sx, 0.27, 0.06);
+    }
+  }
+
+  function desactivarModeloVehiculoGLB() {
+    limpiarGrupo(modeloVehiculoGLBGrupo);
+    limpiarGrupo(ruedasGLBGrupo);
+    modeloVehiculoGLBActivo = null;
+    vehiculoGLBIdActual = null;
+    ruedasGLB = [];
+    pivotesRuedasGLB = [];
+    pivotesDelanterosGLB = [];
+    socketsVehiculoGLB = {};
+    materialesCarroceriaGLB = [];
+    materialesAcentoGLB = [];
+    cargaTolvaGLBContenedor = null;
+    sombreroCabinaGLBContenedor = null;
+    sombreroCabinaGLBActivo = null;
+    sombreroCabinaGLBId = null;
+    tokenSombreroCabinaGLB += 1;
+    promesaSombreroCabinaGLB = null;
+    parachoquesGLBContenedor = null;
+    modeloVehiculoGrupo.visible = true;
+    ruedasProceduralesGrupo.visible = true;
+    conductorGrupo.visible = true;
+  }
+
+  async function cargarModeloVehiculoGLB(vehiculoId = estado.vehiculoId, opcionesGltf = {}) {
+    const cfg = FLOTA_VEHICULOS[vehiculoId] || FLOTA_VEHICULOS['la-chatita'];
+    if (!catalogoVehiculo || typeof catalogoVehiculo.cargarModeloGLBGoldSrc !== 'function') {
+      return { ok: false, usandoFallbackProcedural: true, vehiculoId: cfg.id, motivo: 'catalogo-no-disponible' };
+    }
+    const token = ++tokenModeloVehiculoGLB;
+    try {
+      const res = await catalogoVehiculo.cargarModeloGLBGoldSrc(cfg.id, opcionesGltf);
+      if (token !== tokenModeloVehiculoGLB || cfg.id !== estado.vehiculoId) {
+        return { ok: false, usandoFallbackProcedural: true, vehiculoId: cfg.id, motivo: 'carga-obsoleta' };
+      }
+      if (!res || !res.escena) {
+        return { ok: false, usandoFallbackProcedural: true, vehiculoId: cfg.id, motivo: 'escena-vacia' };
+      }
+
+      desactivarModeloVehiculoGLB();
+
+      const escenaGlb = res.escena;
+      escenaGlb.name = `${cfg.id}_glb`;
+      escenaGlb.rotation.y = Math.PI;
+      GltfModelNormalizer.normalizarMatricesLocales(escenaGlb);
+      GoldSrcMaterialFactory.aplicarPoliticaEscena(escenaGlb);
+      modeloVehiculoGLBGrupo.add(escenaGlb);
+
+      const marcoRuedasGLB = new THREE.Group();
+      marcoRuedasGLB.name = 'marco_ruedas_glb';
+      marcoRuedasGLB.rotation.y = Math.PI;
+      ruedasGLBGrupo.add(marcoRuedasGLB);
+
+      const nombresRuedas = ['rueda_fl', 'rueda_fr', 'rueda_rl', 'rueda_rr'];
+      for (const nombreRueda of nombresRuedas) {
+        const nodoRueda = typeof escenaGlb.getObjectByName === 'function' ? escenaGlb.getObjectByName(nombreRueda) : null;
+        if (!nodoRueda) {
+          continue;
+        }
+        const px = nodoRueda.position ? nodoRueda.position.x : 0;
+        const py = nodoRueda.position ? nodoRueda.position.y : (cfg.radioRueda || RADIO_RUEDA);
+        const pz = nodoRueda.position ? nodoRueda.position.z : 0;
+        if (nodoRueda.parent && typeof nodoRueda.parent.remove === 'function') {
+          nodoRueda.parent.remove(nodoRueda);
+        }
+        nodoRueda.position.set(0, 0, 0);
+        const pivote = new THREE.Group();
+        pivote.name = `pivote_${nombreRueda}`;
+        pivote.position.set(px, py, pz);
+        pivote.add(nodoRueda);
+        marcoRuedasGLB.add(pivote);
+
+        const delantera = nombreRueda === 'rueda_fl' || nombreRueda === 'rueda_fr';
+        const entradaRueda = {
+          nombre: nombreRueda,
+          nodo: nodoRueda,
+          pivote,
+          baseY: py,
+          cfg: { x: -px, z: -pz, delantera },
+          radio: cfg.radioRueda || RADIO_RUEDA
+        };
+        ruedasGLB.push(entradaRueda);
+        pivotesRuedasGLB.push(entradaRueda);
+        if (delantera) {
+          pivotesDelanterosGLB.push(pivote);
+        }
+      }
+
+      escenaGlb.traverse((nodo) => {
+        if (!nodo || !nodo.material) {
+          return;
+        }
+        const mats = Array.isArray(nodo.material) ? nodo.material : [nodo.material];
+        for (const mat of mats) {
+          if (!mat || !mat.isMaterial) {
+            continue;
+          }
+          if (mat.name === 'carroceria') {
+            materialesCarroceriaGLB.push(mat);
+          } else if (mat.name === 'acento') {
+            materialesAcentoGLB.push(mat);
+          }
+        }
+      });
+
+      socketsVehiculoGLB = pivotSockets.registrarSocketsDesdeEscena(escenaGlb, {
+        categorias: {
+          socket_carga_tolva: 'carga',
+          socket_sombrero_cabina: 'sombrero',
+          socket_parachoques: 'accesorio'
+        },
+        limites: {
+          socket_sombrero_cabina: {
+            minY: 1.85,
+            maxY: 3.2,
+            maxAbsX: 0.45
+          }
+        }
+      });
+
+      if (pivotSockets.tieneSocket('socket_carga_tolva')) {
+        cargaTolvaGLBContenedor = new THREE.Group();
+        cargaTolvaGLBContenedor.name = 'contenedor_socket_carga_tolva';
+        pivotSockets.acoplarObjeto('socket_carga_tolva', cargaTolvaGLBContenedor, { aplicarGoldSrc: false });
+      }
+
+      if (pivotSockets.tieneSocket('socket_sombrero_cabina')) {
+        sombreroCabinaGLBContenedor = new THREE.Group();
+        sombreroCabinaGLBContenedor.name = 'contenedor_socket_sombrero_cabina';
+        pivotSockets.acoplarObjeto('socket_sombrero_cabina', sombreroCabinaGLBContenedor, { aplicarGoldSrc: false });
+        sincronizarSombreroCabinaGLB();
+      }
+
+      if (pivotSockets.tieneSocket('socket_parachoques')) {
+        parachoquesGLBContenedor = new THREE.Group();
+        parachoquesGLBContenedor.name = 'contenedor_socket_parachoques';
+        pivotSockets.acoplarObjeto('socket_parachoques', parachoquesGLBContenedor, { aplicarGoldSrc: false });
+        sincronizarParachoquesSocketGLB();
+      }
+
+      modeloVehiculoGLBActivo = escenaGlb;
+      vehiculoGLBIdActual = cfg.id;
+      modeloVehiculoGrupo.visible = false;
+      ruedasProceduralesGrupo.visible = false;
+      conductorGrupo.visible = false;
+
+      aplicarPinturaAModeloGLB(estado.pinturaId);
+      reconstruirCajasTolva(estado.tipoCarga);
+      sincronizarTransformacion();
+
+      return {
+        ok: true,
+        usandoFallbackProcedural: false,
+        vehiculoId: cfg.id,
+        ruedas: ruedasGLB.map((r) => r.nombre),
+        sockets: Object.keys(socketsVehiculoGLB)
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        usandoFallbackProcedural: true,
+        vehiculoId: cfg.id,
+        motivo: error && error.message ? error.message : 'error-carga-glb-vehiculo'
+      };
+    }
   }
 
   function construirModeloVehiculo(vehiculoId = 'la-chatita') {
     const cfg = FLOTA_VEHICULOS[vehiculoId] || FLOTA_VEHICULOS['la-chatita'];
     specVehiculo = cfg;
     estado.vehiculoId = cfg.id;
+    desactivarModeloVehiculoGLB();
     limpiarGrupo(modeloVehiculoGrupo);
 
     if (cfg.id === 'el-toro') {
@@ -1260,6 +1655,18 @@ export function crearVehiculo(scene, opciones = {}) {
 
     reconstruirRuedas(cfg);
     construirMejoras3D();
+    const perfilRig = PERFILES_RIG_VEHICULO[cfg.id] || PERFILES_RIG_VEHICULO['la-chatita'];
+    pivotSockets.actualizarLimites('sombrero', {
+      minY: perfilRig.sombreroMinY,
+      maxY: perfilRig.sombreroMaxY
+    });
+    for (let i = 0; i < RANURAS_CAJAS.length; i++) {
+      pivotSockets.actualizarLimites(`carga_${i}`, perfilRig.limitesCarga);
+    }
+    pivotSockets.sincronizar();
+    if (cargarGLBAutomatico) {
+      promesaVehiculoGLB = cargarModeloVehiculoGLB(cfg.id);
+    }
     return cfg.id;
   }
 
@@ -1321,18 +1728,31 @@ export function crearVehiculo(scene, opciones = {}) {
     return cajaGrupo;
   }
 
+  const RANURAS_CAJAS_SOCKET_GLB = [
+    { x: -0.38, y: 0.26, z: -0.26 },
+    { x: 0.38, y: 0.26, z: -0.26 },
+    { x: -0.38, y: 0.26, z: 0.26 },
+    { x: 0.38, y: 0.26, z: 0.26 },
+    { x: 0.0, y: 0.64, z: 0.0 }
+  ];
+
   const cajasTolva = [];
   function reconstruirCajasTolva(tipo = estado.tipoCarga) {
     for (const item of cajasTolva) {
-      carroceriaGrupo.remove(item.mesh);
+      if (item.mesh && item.mesh.parent && typeof item.mesh.parent.remove === 'function') {
+        item.mesh.parent.remove(item.mesh);
+      }
     }
     cajasTolva.length = 0;
-    for (let i = 0; i < RANURAS_CAJAS.length; i++) {
-      const ranura = RANURAS_CAJAS[i];
+    const usarSocketTolva = Boolean(cargaTolvaGLBContenedor);
+    const padreCarga = usarSocketTolva ? cargaTolvaGLBContenedor : carroceriaGrupo;
+    const ranurasBase = usarSocketTolva ? RANURAS_CAJAS_SOCKET_GLB : RANURAS_CAJAS;
+    for (let i = 0; i < ranurasBase.length; i++) {
+      const ranura = ranurasBase[i];
       const mesh = construirMeshCaja(tipo);
       mesh.position.set(ranura.x, ranura.y, ranura.z);
       mesh.visible = i < estado.cajasVisibles;
-      carroceriaGrupo.add(mesh);
+      padreCarga.add(mesh);
       cajasTolva.push({
         mesh,
         baseX: ranura.x,
@@ -1662,6 +2082,7 @@ export function crearVehiculo(scene, opciones = {}) {
     ' ',
     'shift',
     'h',
+    'b',
     'c',
     'k',
     'enter',
@@ -1685,6 +2106,7 @@ export function crearVehiculo(scene, opciones = {}) {
         clave === 'd' ||
         clave === ' ' ||
         clave === 'h' ||
+        clave === 'b' ||
         clave === 'c' ||
         codigo === 'ShiftLeft' ||
         (clave === 'shift' && codigo !== 'ShiftRight')
@@ -1725,12 +2147,14 @@ export function crearVehiculo(scene, opciones = {}) {
     if (!teclaPermitidaPorEsquema(clave, codigo)) {
       return;
     }
-    if (clave !== 'h' && clave !== 'c' && clave !== 'k' && clave !== 'shift' && clave !== 'control' && clave !== 'enter') {
+    if (clave !== 'h' && clave !== 'b' && clave !== 'c' && clave !== 'k' && clave !== 'shift' && clave !== 'control' && clave !== 'enter') {
       evento.preventDefault();
     }
     if (!evento.repeat) {
       if ((esquemaTeclado !== ESQUEMAS_TECLADO.JUGADOR_2 && clave === 'h') || (esquemaTeclado === ESQUEMAS_TECLADO.JUGADOR_2 && clave === 'k')) {
         activarBocina();
+      } else if (esquemaTeclado !== ESQUEMAS_TECLADO.JUGADOR_2 && clave === 'b') {
+        ciclarFrenoMotor();
       } else if (esquemaTeclado !== ESQUEMAS_TECLADO.JUGADOR_2 && clave === 'c') {
         cambiarModoCamara();
       } else if (esquemaTeclado === ESQUEMAS_TECLADO.JUGADOR_2 && clave === 'enter' && alEntregarTecla) {
@@ -1833,7 +2257,108 @@ export function crearVehiculo(scene, opciones = {}) {
       acelerar: limitar(acelerarInput || acelerarTeclado, -1, 1),
       girar: limitar(girarInput || girarTeclado, -1, 1),
       frenoMano: Boolean(inputExterno.frenoMano || inputExterno.espacio || frenoManoTeclado),
-      turbo: Boolean(inputExterno.turbo || inputExterno.shift || turboTeclado)
+      turbo: Boolean(inputExterno.turbo || inputExterno.shift || turboTeclado),
+      frenoMotorEtapa:
+        typeof inputExterno.etapaFrenoMotor === 'number'
+          ? limitar(Math.trunc(inputExterno.etapaFrenoMotor), 0, 3)
+          : inputExterno.frenoMotor
+            ? ETAPAS_FRENO_MOTOR.HIGH
+            : null,
+      marcha: typeof inputExterno.marcha === 'number' ? Math.max(1, Math.trunc(inputExterno.marcha)) : null
+    };
+  }
+
+  function establecerEtapaFrenoMotor(etapa = ETAPAS_FRENO_MOTOR.OFF) {
+    estado.frenoMotorEtapa = limitar(Math.trunc(Number(etapa) || 0), 0, 3);
+    estadoFrenos.engineBrakeStage = estado.frenoMotorEtapa;
+    return estado.frenoMotorEtapa;
+  }
+
+  function ciclarFrenoMotor() {
+    return establecerEtapaFrenoMotor((estado.frenoMotorEtapa + 1) % 4);
+  }
+
+  function enfriarFrenos(tempObjetivo = null) {
+    sistemaFrenos.coolDownAndBleed(estadoFrenos, tempObjetivo);
+    estado.temperaturaFrenosC = estadoFrenos.temperatureC;
+    estado.fadeFrenos = estadoFrenos.fadeFactor;
+    estado.frenosFallados = estadoFrenos.failed;
+    estado.brilloFrenos = estadoFrenos.glowIntensity;
+    estado.humoFrenos = estadoFrenos.smokeIntensity;
+    return { ...estadoFrenos };
+  }
+
+  function aplicarSacudidaSismica(intensidad = 0) {
+    estado.sacudidaExterna = Math.max(estado.sacudidaExterna, limitar(Number(intensidad) || 0, 0, 1.5));
+    return estado.sacudidaExterna;
+  }
+
+  function aplicarEfectosEventoExterno(efectos = null) {
+    if (!efectos || typeof efectos !== 'object') {
+      estado.fuerzaLateralEvento = 0;
+      estado.factorFriccionEvento = 1;
+      estado.factorVelocidadEvento = 1;
+      return;
+    }
+    estado.fuerzaLateralEvento = Number.isFinite(efectos.lateralForce) ? efectos.lateralForce : 0;
+    estado.factorFriccionEvento = Number.isFinite(efectos.frictionMultiplier) ? limitar(efectos.frictionMultiplier, 0.3, 1.2) : 1;
+    estado.factorVelocidadEvento = Number.isFinite(efectos.speedCapFactor) ? limitar(efectos.speedCapFactor, 0.25, 1.2) : 1;
+    if (Number.isFinite(efectos.cameraShake) && efectos.cameraShake > 0) {
+      aplicarSacudidaSismica(efectos.cameraShake);
+    }
+  }
+
+  function aplicarImpulsoQuimicaCarga(impulso = {}) {
+    if (!impulso || typeof impulso !== 'object') return;
+    const fx = Number(impulso.fx || 0);
+    const fz = Number(impulso.fz || 0);
+    estado.velocidadLateral = limitar(estado.velocidadLateral + fx * 0.0012, -8.2, 8.2);
+    estado.velocidad = limitar(estado.velocidad + fz * 0.00045, VELOCIDAD_MAX_REVERSA, specVehiculo.velTurbo);
+    aplicarSacudidaImpacto(0.65);
+  }
+
+  function configurarTuneoChicha(config = {}) {
+    const snap = tuneoChicha.applyChichaPreset(config);
+    tuneoChicha.applyToMesh(carroceriaGrupo, THREE);
+    return snap;
+  }
+
+  function instalarModFrankenstein(modId) {
+    const ok = tuneoChicha.installFrankensteinMod(modId);
+    tuneoChicha.applyToMesh(carroceriaGrupo, THREE);
+    return { ok, tuneo: tuneoChicha.getSnapshot() };
+  }
+
+  function obtenerTuneoChicha() {
+    return tuneoChicha.getSnapshot();
+  }
+
+  function obtenerTelemetriaAndina() {
+    return {
+      slipAngleRad: estado.slipAngleRad,
+      slipAngleDeg: estado.slipAngleDeg,
+      intensidadDerrape: estado.intensidadDerrape,
+      derrapando: estado.derrapando,
+      frenos: {
+        temperaturaC: Number(estado.temperaturaFrenosC.toFixed(1)),
+        fadeFactor: Number(estado.fadeFrenos.toFixed(3)),
+        failed: estado.frenosFallados,
+        glowIntensity: Number(estado.brilloFrenos.toFixed(3)),
+        smokeIntensity: Number(estado.humoFrenos.toFixed(3)),
+        engineBrakeActive: estado.frenoMotorActivo,
+        engineBrakeStage: estado.frenoMotorEtapa,
+        marchaActual: estado.marchaActual,
+        marchaRecomendada: estado.marchaRecomendada
+      },
+      soroche: {
+        altitudMsnm: estado.altitudMsnm,
+        bandaAltitud: estado.bandaAltitud,
+        sorocheActivo: estado.sorocheActivo,
+        powerMultiplier: Number(estado.factorPotenciaAltitud.toFixed(3)),
+        chokeFactor: Number(estadoSoroche.chokeFactor.toFixed(3)),
+        misfireActive: Boolean(estadoSoroche.misfireActive)
+      },
+      tuneoChicha: tuneoChicha.getSnapshot()
     };
   }
 
@@ -1882,11 +2407,31 @@ export function crearVehiculo(scene, opciones = {}) {
       item.pivote.position.y = (item.radio || RADIO_RUEDA) + limitar(compresionX + compresionZ, -maxRecorrido, maxRecorrido);
     }
 
+    for (const item of pivotesRuedasGLB) {
+      const compresionX = (item.cfg.x > 0 ? -1 : 1) * estado.rollSuspension * 0.24;
+      const compresionZ = (item.cfg.z < 0 ? -1 : 1) * estado.pitchSuspension * 0.2;
+      const maxRecorrido = 0.09 * specVehiculo.recorridoSuspension;
+      item.pivote.position.y = item.baseY + limitar(compresionX + compresionZ, -maxRecorrido, maxRecorrido);
+    }
+
     volanteGrupo.rotation.y = estado.anguloDireccion * 2.1;
-    cabezaGrupo.rotation.z = limitar(estado.rollSuspension * 2.2, -0.35, 0.35);
-    cabezaGrupo.rotation.x = limitar(-estado.pitchSuspension * 1.8, -0.25, 0.25);
+    if (rigControladorActivo) {
+      rigControladorActivo.actualizarConduccion(ultimoPasoRig, {
+        anguloDireccion: estado.anguloDireccion,
+        pitchSuspension: estado.pitchSuspension,
+        rollSuspension: estado.rollSuspension,
+        heaveVel: estado.heaveVel,
+        velocidad: estado.velocidad,
+        frenando: estado.frenando || estado.frenoMano,
+        bocinaActiva: estado.bocinaTiempo > 0
+      });
+    } else {
+      cabezaGrupo.rotation.z = limitar(estado.rollSuspension * 2.2, -0.35, 0.35);
+      cabezaGrupo.rotation.x = limitar(-estado.pitchSuspension * 1.8, -0.25, 0.25);
+    }
     sombreroGrupo.position.y = 0.12 + Math.max(0, -estado.heaveVel * 0.015);
     sombreroGrupo.rotation.z = limitar(estado.rollSuspension * 1.4, -0.28, 0.28);
+    pivotSockets.sincronizar();
 
     materialLuzFreno.emissiveIntensity = estado.frenando || estado.frenoMano ? 2.5 : 0.35;
     materialLuzReversa.emissiveIntensity = estado.velocidad < -0.35 ? 1.8 : 0.12;
@@ -2108,11 +2653,13 @@ export function crearVehiculo(scene, opciones = {}) {
     materialCarroceriaPrimaria.color.setHex(paleta.primario);
     materialCarroceriaCrema.color.setHex(paleta.secundario);
     materialFranja.color.setHex(paleta.franja);
+    aplicarPinturaAModeloGLB(estado.pinturaId);
     return estado.pinturaId;
   }
 
   function establecerSombrero(sombreroId = 'gorra-clasica') {
     construirSombrero3D(sombreroId);
+    sincronizarSombreroCabinaGLB();
     return estado.sombreroId;
   }
 
@@ -2168,6 +2715,7 @@ export function crearVehiculo(scene, opciones = {}) {
     }
     if (typeof garaje.sombreroActual === 'string') {
       construirSombrero3D(garaje.sombreroActual);
+      sincronizarSombreroCabinaGLB();
     }
     if (garaje.mejoras && typeof garaje.mejoras === 'object') {
       establecerMejoras(garaje.mejoras, garaje.escudoParachoquesRestante);
@@ -2207,12 +2755,15 @@ export function crearVehiculo(scene, opciones = {}) {
     if (typeof cajasRestantes === 'number') {
       actualizarCarga(cajasRestantes);
     }
+    ultimoPasoRig = paso;
 
     estado.reboteFase += paso * (8.5 + Math.abs(estado.velocidad) * 0.65);
     estado.sacudidaImpacto = Math.max(0, estado.sacudidaImpacto - paso * 2.3);
+    estado.sacudidaExterna = Math.max(0, estado.sacudidaExterna - paso * 1.9);
     estado.bocinaTiempo = Math.max(0, estado.bocinaTiempo - paso);
     estado.invulnerableTiempo = Math.max(0, estado.invulnerableTiempo - paso);
     estado.detonacionCooldown = Math.max(0, estado.detonacionCooldown - paso);
+    estado.tickFisica += 1;
 
     const entrada = leerEntrada(inputExterno);
 
@@ -2233,14 +2784,18 @@ export function crearVehiculo(scene, opciones = {}) {
     const infoTerreno =
       infoTerrenoExterno ||
       (obtenerInfoTerrenoOpcional ? obtenerInfoTerrenoOpcional(estado.x, estado.z) : null);
+    if (infoTerreno && infoTerreno.efectosEvento) {
+      aplicarEfectosEventoExterno(infoTerreno.efectosEvento);
+    }
+    const perksChicha = tuneoChicha.getActivePerks();
     let friccionBase = infoTerreno && typeof infoTerreno.friccion === 'number' ? limitar(infoTerreno.friccion, 0.25, 1.2) : 1.0;
     const nivelNeumaticos = estado.mejoras['neumaticos-todo-clima'] || 0;
     if (infoTerreno && infoTerreno.enHielo) {
       friccionBase = limitar(friccionBase * (specVehiculo.agarreHielo + nivelNeumaticos * 0.24), 0.35, 1.15);
     } else if (infoTerreno && (infoTerreno.enLluvia || infoTerreno.enBarro || !infoTerreno.enCarretera)) {
-      friccionBase = limitar(friccionBase * (specVehiculo.agarreLluvia + nivelNeumaticos * 0.18), 0.4, 1.2);
+      friccionBase = limitar(friccionBase * (specVehiculo.agarreLluvia + nivelNeumaticos * 0.18 + perksChicha.mudGripBonus * 0.45), 0.4, 1.25);
     }
-    const friccion = friccionBase;
+    const friccion = limitar(friccionBase * estado.factorFriccionEvento, 0.25, 1.25);
 
     const nivelNitro = estado.mejoras['tanque-nitro'] || 0;
     const tasaConsumoNitro = 0.42 * limitar(1 - nivelNitro * 0.2, 0.4, 1);
@@ -2276,8 +2831,73 @@ export function crearVehiculo(scene, opciones = {}) {
       (entrada.acelerar > 0 && estado.velocidad < -0.5);
 
     const alturaActualTerreno = infoTerreno && typeof infoTerreno.alturaY === 'number' ? infoTerreno.alturaY : estado.y;
-    const pendiente = paso > 0 ? limitar((alturaActualTerreno - estado.alturaAnterior) / Math.max(paso * Math.max(1, Math.abs(estado.velocidad)), 0.1), -0.4, 0.4) : 0;
+    const pendiente =
+      infoTerreno && typeof infoTerreno.pendienteRad === 'number'
+        ? limitar(infoTerreno.pendienteRad, -0.4, 0.4)
+        : paso > 0
+          ? limitar((alturaActualTerreno - estado.alturaAnterior) / Math.max(paso * Math.max(1, Math.abs(estado.velocidad)), 0.1), -0.4, 0.4)
+          : 0;
     estado.alturaAnterior = alturaActualTerreno;
+
+    const altitudMsnm =
+      infoTerreno && typeof infoTerreno.altitudMsnm === 'number'
+        ? infoTerreno.altitudMsnm
+        : calcularAltitudBioma(infoTerreno && infoTerreno.biomaId ? infoTerreno.biomaId : 'valle-del-condor', alturaActualTerreno, estado.z);
+    estado.altitudMsnm = altitudMsnm;
+    estadoSoroche.nitroTank = estado.turboEnergia * 100;
+    const resSoroche = sistemaSoroche.step(
+      estadoSoroche,
+      { throttle: Math.max(0, entrada.acelerar), nitro: estado.turboActivo },
+      {
+        classId: estado.vehiculoId,
+        altitudeMeters: altitudMsnm,
+        rpm: 900 + Math.min(1, Math.abs(estado.velocidad) / Math.max(1, specVehiculo.velMax)) * 4200,
+        tick: estado.tickFisica
+      },
+      paso
+    );
+    estado.sorocheActivo = Boolean(resSoroche.sorocheActive);
+    estado.factorPotenciaAltitud = resSoroche.powerMultiplier;
+    estado.bandaAltitud = resSoroche.band ? resSoroche.band.label : 'Quechua';
+    const factorSorocheEfectivo = altitudMsnm > 4000 ? limitar(resSoroche.powerMultiplier, 0.42, 1.35) : 1.0;
+
+    const etapaFrenoMotorActiva =
+      entrada.frenoMotorEtapa !== null && entrada.frenoMotorEtapa !== undefined
+        ? entrada.frenoMotorEtapa
+        : estado.frenoMotorEtapa;
+    estado.frenoMotorEtapa = etapaFrenoMotorActiva;
+    const marchaActual = entrada.marcha || estimarMarchaPorVelocidad(estado.velocidad, specVehiculo.velMax, estado.vehiculoId === 'el-titan' ? 6 : 5);
+    estado.marchaActual = marchaActual;
+    const masaTotalKg = (estado.vehiculoId === 'el-titan' ? 5400 : estado.vehiculoId === 'el-toro' ? 2650 : estado.vehiculoId === 'el-condor' ? 1380 : 1750) * specCarga.masa + perksChicha.extraMassKg;
+    const pedalFreno = estado.frenando && !entrada.frenoMano ? Math.min(1, Math.abs(entrada.acelerar)) : 0;
+    const resFrenos = sistemaFrenos.step(
+      estadoFrenos,
+      {
+        brake: pedalFreno,
+        handbrake: entrada.frenoMano,
+        throttle: Math.max(0, entrada.acelerar),
+        engineBrakeStage: etapaFrenoMotorActiva,
+        gear: marchaActual
+      },
+      {
+        classId: estado.vehiculoId,
+        speedMs: Math.abs(estado.velocidad),
+        massKg: masaTotalKg,
+        altitudeMeters: altitudMsnm,
+        slopeRad: pendiente,
+        wetness: infoTerreno && (infoTerreno.enLluvia || infoTerreno.enCharco) ? 0.75 : 0,
+        waterImmersion: infoTerreno && infoTerreno.enCharco ? 0.55 : 0,
+        tick: estado.tickFisica
+      },
+      paso
+    );
+    estado.temperaturaFrenosC = resFrenos.temperatureC;
+    estado.fadeFrenos = resFrenos.fadeFactor;
+    estado.frenosFallados = resFrenos.failed;
+    estado.brilloFrenos = resFrenos.glowIntensity;
+    estado.humoFrenos = resFrenos.smokeIntensity;
+    estado.frenoMotorActivo = resFrenos.engineBrakeActive;
+    estado.marchaRecomendada = resFrenos.recommendedGear;
 
     const factorPesoEfectivo =
       estado.tipoCarga === 'ultra-pesada'
@@ -2285,25 +2905,38 @@ export function crearVehiculo(scene, opciones = {}) {
         : specCarga.penalizacionAceleracion;
     const penalizacionCuesta = estado.tipoCarga === 'ultra-pesada' && pendiente > 0.02 ? limitar(1 - pendiente * (1.2 / specVehiculo.resistenciaPeso), 0.55, 1) : 1;
 
-    const velMaxBase = specVehiculo.velMax * (estado.tipoCarga === 'ultra-pesada' ? limitar(0.88 + (specVehiculo.resistenciaPeso - 1) * 0.12, 0.85, 1) : 1);
-    const velMaxActual = estado.turboActivo ? specVehiculo.velTurbo : velMaxBase;
-    const accelActual = (estado.turboActivo ? specVehiculo.aceleracionTurbo : specVehiculo.aceleracion) * factorPesoEfectivo * penalizacionCuesta;
+    const velMaxBase =
+      specVehiculo.velMax *
+      (estado.tipoCarga === 'ultra-pesada' ? limitar(0.88 + (specVehiculo.resistenciaPeso - 1) * 0.12, 0.85, 1) : 1) *
+      (altitudMsnm > 4000 ? limitar(0.74 + factorSorocheEfectivo * 0.26, 0.72, 1.12) : 1) *
+      estado.factorVelocidadEvento;
+    const velMaxActual = (estado.turboActivo ? specVehiculo.velTurbo * estado.factorVelocidadEvento : velMaxBase);
+    const accelActual =
+      (estado.turboActivo ? specVehiculo.aceleracionTurbo : specVehiculo.aceleracion) *
+      factorPesoEfectivo *
+      penalizacionCuesta *
+      factorSorocheEfectivo *
+      limitar(perksChicha.powerFactor, 1, 1.45);
     const factorAgarre = 0.48 + friccion * 0.52;
+    const eficaciaFrenoTermico = limitar(1 - estado.fadeFrenos * 0.85, 0.12, 1);
 
     if (entrada.frenoMano) {
       const signo = Math.sign(estado.velocidad);
-      const magnitud = Math.max(0, Math.abs(estado.velocidad) - FRENO_MANO * factorAgarre * paso);
+      const magnitud = Math.max(0, Math.abs(estado.velocidad) - FRENO_MANO * factorAgarre * eficaciaFrenoTermico * paso);
       estado.velocidad = signo * magnitud;
     } else if (entrada.acelerar !== 0) {
-      const fuerza = estado.frenando ? FRENO_SERVICIO * factorAgarre : accelActual * factorAgarre;
+      const fuerza = estado.frenando ? FRENO_SERVICIO * factorAgarre * eficaciaFrenoTermico : accelActual * factorAgarre;
       const objetivo = estado.velocidad + entrada.acelerar * fuerza * paso;
       estado.velocidad = limitar(objetivo, VELOCIDAD_MAX_REVERSA, velMaxActual);
     } else {
+      const decelFrenoMotor = resFrenos.engineBrakeActive ? resFrenos.engineBrakeForceN / Math.max(500, masaTotalKg) : 0;
       const arrastre = FRENO_MOTOR * (0.55 + friccion * 0.45);
-      estado.velocidad *= Math.exp(-arrastre * paso);
-      if (Math.abs(estado.velocidad) < 0.08) {
-        estado.velocidad = 0;
+      const signo = Math.sign(estado.velocidad);
+      let nuevaMag = Math.abs(estado.velocidad) * Math.exp(-arrastre * paso);
+      if (decelFrenoMotor > 0 && etapaFrenoMotorActiva > 0) {
+        nuevaMag = Math.max(0, nuevaMag - decelFrenoMotor * paso);
       }
+      estado.velocidad = nuevaMag < 0.08 ? 0 : signo * nuevaMag;
     }
 
     if (!estado.turboActivo && estado.velocidad > velMaxBase) {
@@ -2319,19 +2952,46 @@ export function crearVehiculo(scene, opciones = {}) {
         : 0;
     estado.yaw += velocidadAngular * paso;
 
-    const agarreLateral = (entrada.frenoMano ? 2.4 : friccion < 0.5 ? 2.1 : 11.5 * friccion) / specVehiculo.inerciaLateral;
-    if (entrada.frenoMano || friccion < 0.55 || specVehiculo.inerciaLateral > 1.1) {
-      estado.velocidadLateral += -velocidadAngular * estado.velocidad * 0.18 * specVehiculo.inerciaLateral * paso;
+    const resDerrape = calcularDerrapeSlipAngle({
+      dt: paso,
+      velocidad: estado.velocidad,
+      velocidadLateral: estado.velocidadLateral,
+      velocidadAngular,
+      girar: entrada.girar,
+      friccion,
+      frenoMano: entrada.frenoMano,
+      inerciaLateral: specVehiculo.inerciaLateral,
+      vientoLateral: infoTerreno && typeof infoTerreno.vientoLateral === 'number' ? infoTerreno.vientoLateral : 0,
+      resistenciaViento: Math.max(0.8, specVehiculo.resistenciaPeso || 1),
+      fuerzaLateralExterna: estado.fuerzaLateralEvento
+    });
+    estado.velocidadLateral = resDerrape.velocidadLateral;
+    estado.slipAngleRad = resDerrape.slipAngleRad;
+    estado.slipAngleDeg = resDerrape.slipAngleDeg;
+    estado.intensidadDerrape = resDerrape.intensidadDerrape;
+    estado.derrapando = resDerrape.derrapando;
+
+    if (estado.humoFrenos > 0.25 && Math.abs(estado.velocidad) > 1.5) {
+      tiempoHumoFrenos += paso;
+      if (tiempoHumoFrenos >= 0.09) {
+        tiempoHumoFrenos = 0;
+        const posFreno = localAMundo(0, 0.36, 1.25);
+        emitirParticula({
+          x: posFreno.x,
+          y: posFreno.y,
+          z: posFreno.z,
+          vx: (Math.random() - 0.5) * 0.9,
+          vy: 0.95 + Math.random() * 0.65,
+          vz: (Math.random() - 0.5) * 0.9,
+          color: estado.brilloFrenos > 0.4 ? 0xf97316 : 0xcbd5e1,
+          escalaInicial: 0.22,
+          escalaFinal: 0.72,
+          vidaMax: 0.45
+        });
+      }
     }
-    if (infoTerreno && typeof infoTerreno.vientoLateral === 'number' && Math.abs(infoTerreno.vientoLateral) > 0.05) {
-      const resistenciaViento = Math.max(0.8, specVehiculo.resistenciaPeso || 1);
-      estado.velocidadLateral += (infoTerreno.vientoLateral * 0.85 / resistenciaViento) * paso;
-    }
-    estado.velocidadLateral *= Math.exp(-agarreLateral * paso);
-    estado.velocidadLateral = limitar(estado.velocidadLateral, -7.5, 7.5);
-    estado.derrapando =
-      (entrada.frenoMano && Math.abs(estado.velocidad) > 3.5) ||
-      Math.abs(estado.velocidadLateral) > 1.35;
+    tuneoChicha.update(paso, estado.velocidad, estado.anguloDireccion);
+    tuneoChicha.applyToMesh(carroceriaGrupo, THREE);
 
     const sinY = Math.sin(estado.yaw);
     const cosY = Math.cos(estado.yaw);
@@ -2411,10 +3071,16 @@ export function crearVehiculo(scene, opciones = {}) {
     for (const pivote of pivotesDelanteros) {
       pivote.rotation.y = estado.anguloDireccion;
     }
+    for (const pivote of pivotesDelanterosGLB) {
+      pivote.rotation.y = estado.anguloDireccion;
+    }
     const radioActual = specVehiculo.radioRueda || RADIO_RUEDA;
     const avanceRueda = (estado.velocidad * paso) / radioActual;
     for (const rueda of ruedas) {
       rueda.rotation.x -= avanceRueda;
+    }
+    for (const itemRueda of ruedasGLB) {
+      itemRueda.nodo.rotation.x += avanceRueda;
     }
 
     const aceleracionLongitudinal = paso > 0 ? (estado.velocidad - estado.velocidadAnterior) / paso : 0;
@@ -2555,7 +3221,7 @@ export function crearVehiculo(scene, opciones = {}) {
       camera.position.lerp(objetivoCamara, suavizado);
     }
 
-    const temblor = estado.sacudidaImpacto * 0.34 + nitroCamaraFactor * 0.04;
+    const temblor = estado.sacudidaImpacto * 0.34 + estado.sacudidaExterna * 0.42 + nitroCamaraFactor * 0.04;
     if (temblor > 0.002) {
       vectorTmp.set(
         Math.sin(estado.reboteFase * 7.3) * temblor,
@@ -2749,6 +3415,25 @@ export function crearVehiculo(scene, opciones = {}) {
     estado.slowMoEscala = 1;
     estado.hitStopTiempo = 0;
     estado.alturaAnterior = 0;
+    estado.slipAngleRad = 0;
+    estado.slipAngleDeg = 0;
+    estado.intensidadDerrape = 0;
+    estado.frenoMotorEtapa = ETAPAS_FRENO_MOTOR.OFF;
+    estado.frenoMotorActivo = false;
+    estado.sacudidaExterna = 0;
+    estado.fuerzaLateralEvento = 0;
+    estado.factorFriccionEvento = 1;
+    estado.factorVelocidadEvento = 1;
+    estadoFrenos = sistemaFrenos.createState({ classId: estado.vehiculoId, engineBrakeStage: ETAPAS_FRENO_MOTOR.OFF });
+    estadoSoroche = sistemaSoroche.createState({ nitroInstalled: true, nitroTank: 100 });
+    estado.temperaturaFrenosC = estadoFrenos.temperatureC;
+    estado.fadeFrenos = 0;
+    estado.frenosFallados = false;
+    estado.brilloFrenos = 0;
+    estado.humoFrenos = 0;
+    estado.sorocheActivo = false;
+    estado.factorPotenciaAltitud = 1;
+    tiempoHumoFrenos = 0;
     camaraInicializada = false;
     anticipacionCurva = 0;
     nitroCamaraFactor = 0;
@@ -2759,6 +3444,9 @@ export function crearVehiculo(scene, opciones = {}) {
     codigosTeclas.clear();
     limpiarEfectosDinamicos();
     for (const pivote of pivotesDelanteros) {
+      pivote.rotation.y = 0;
+    }
+    for (const pivote of pivotesDelanterosGLB) {
       pivote.rotation.y = 0;
     }
     for (const caja of cajasTolva) {
@@ -2813,6 +3501,25 @@ export function crearVehiculo(scene, opciones = {}) {
       frenando: estado.frenando,
       frenoMano: estado.frenoMano,
       derrapando: estado.derrapando,
+      slipAngleRad: estado.slipAngleRad,
+      slipAngleDeg: estado.slipAngleDeg,
+      intensidadDerrape: estado.intensidadDerrape,
+      temperaturaFrenosC: Number(estado.temperaturaFrenosC.toFixed(1)),
+      fadeFrenos: Number(estado.fadeFrenos.toFixed(3)),
+      frenosFallados: estado.frenosFallados,
+      brilloFrenos: Number(estado.brilloFrenos.toFixed(3)),
+      humoFrenos: Number(estado.humoFrenos.toFixed(3)),
+      frenoMotorActivo: estado.frenoMotorActivo,
+      frenoMotorEtapa: estado.frenoMotorEtapa,
+      marchaActual: estado.marchaActual,
+      marchaRecomendada: estado.marchaRecomendada,
+      altitudMsnm: estado.altitudMsnm,
+      sorocheActivo: estado.sorocheActivo,
+      factorPotenciaAltitud: Number(estado.factorPotenciaAltitud.toFixed(3)),
+      bandaAltitud: estado.bandaAltitud,
+      fraseChicha: tuneoChicha.state.phrase,
+      santitoId: tuneoChicha.state.santitoId,
+      tuneoChicha: tuneoChicha.getSnapshot(),
       turboActivo: estado.turboActivo,
       turboEnergia: Number(estado.turboEnergia.toFixed(3)),
       turboPorcentaje: Math.round(estado.turboEnergia * 100),
@@ -2872,16 +3579,84 @@ export function crearVehiculo(scene, opciones = {}) {
     for (const rueda of ruedas) {
       rueda.rotation.x -= estado.velocidad * 0.04;
     }
+    for (const itemRueda of ruedasGLB) {
+      itemRueda.nodo.rotation.x += estado.velocidad * 0.04;
+    }
     sincronizarTransformacion();
     return obtenerEstado();
   }
 
+  async function cargarModeloRepartidorGLTF(url, opcionesGltf = {}) {
+    const res = await normalizadorGltf.cargarModelo(url, {
+      alturaObjetivo: 0.72,
+      aplicarGoldSrc: true,
+      ...opcionesGltf
+    });
+    if (!res.ok || res.esFallback || !res.raiz) {
+      return {
+        ok: false,
+        usandoFallbackProcedural: true,
+        motivo: res.motivoFallback || 'fallback-procedural'
+      };
+    }
+    if (modeloGltfRepartidor && modeloGltfRepartidor.parent === conductorGrupo) {
+      conductorGrupo.remove(modeloGltfRepartidor);
+    }
+    rigRepartidor.raiz.visible = false;
+    modeloGltfRepartidor = res.raiz;
+    conductorGrupo.add(modeloGltfRepartidor);
+    const nuevoControlador = new SkeletonRigController({
+      raiz: modeloGltfRepartidor,
+      modo: 'conduccion',
+      huesos: res.huesos,
+      skinnedMeshes: res.skinnedMeshes,
+      esqueletos: res.esqueletos,
+      animaciones: res.animaciones,
+      sockets: pivotSockets
+    });
+    rigControladorActivo = nuevoControlador;
+    const huesoCabezaGltf = nuevoControlador.obtenerHueso('Cabeza') || modeloGltfRepartidor;
+    if (sombreroGrupo.parent && typeof sombreroGrupo.parent.remove === 'function') {
+      sombreroGrupo.parent.remove(sombreroGrupo);
+    }
+    huesoCabezaGltf.add(sombreroGrupo);
+    pivotSockets.registrarSocket('sombrero', {
+      categoria: 'sombrero',
+      hueso: 'Cabeza',
+      padre: huesoCabezaGltf,
+      pivote: sombreroGrupo,
+      offsetLocal: { x: 0, y: 0.12, z: 0 }
+    });
+    const perfilActual = PERFILES_RIG_VEHICULO[estado.vehiculoId] || PERFILES_RIG_VEHICULO['la-chatita'];
+    pivotSockets.actualizarLimites('sombrero', {
+      minY: perfilActual.sombreroMinY,
+      maxY: perfilActual.sombreroMaxY
+    });
+    pivotSockets.validarYCorregirSocket('sombrero');
+    return {
+      ok: true,
+      usandoFallbackProcedural: false,
+      reporteGoldSrc: res.reporteGoldSrc,
+      metricasNormalizacion: res.metricasNormalizacion,
+      huesos: nuevoControlador.listarHuesos()
+    };
+  }
+
   function destruir() {
+    tokenModeloVehiculoGLB += 1;
+    desactivarModeloVehiculoGLB();
     if (typeof window !== 'undefined') {
       window.removeEventListener('keydown', alPresionar);
       window.removeEventListener('keyup', alSoltar);
       window.removeEventListener('blur', alPerderFoco);
     }
+    if (rigControladorActivo && rigControladorActivo !== rigRepartidor.controlador) {
+      rigControladorActivo.destruir();
+    }
+    if (rigRepartidor && typeof rigRepartidor.destruir === 'function') {
+      rigRepartidor.destruir();
+    }
+    normalizadorGltf.limpiarCache();
     limpiarEfectosDinamicos();
     if (scene && typeof scene.remove === 'function') {
       scene.remove(grupo);
@@ -2940,6 +3715,36 @@ export function crearVehiculo(scene, opciones = {}) {
     obtenerVelocidad,
     estaDetenido,
     obtenerEstado,
+    obtenerRigRepartidor: () => rigControladorActivo,
+    obtenerPivotSockets: () => pivotSockets,
+    cargarModeloRepartidorGLTF,
+    cargarModeloVehiculoGLB,
+    esperarModeloVehiculoGLB: () => promesaVehiculoGLB || Promise.resolve(null),
+    esperarSombreroCabinaGLB: () => promesaSombreroCabinaGLB || Promise.resolve(null),
+    obtenerEstadoModeloVehiculoGLB: () => ({
+      activo: Boolean(modeloVehiculoGLBActivo),
+      vehiculoId: vehiculoGLBIdActual,
+      sombreroGLBActivo: Boolean(sombreroCabinaGLBActivo),
+      sombreroGLBId: sombreroCabinaGLBId,
+      ruedas: ruedasGLB.map((r) => ({
+        nombre: r.nombre,
+        rotX: r.nodo.rotation.x,
+        steerY: r.pivote.rotation.y,
+        posY: r.pivote.position.y
+      })),
+      sockets: Object.keys(socketsVehiculoGLB)
+    }),
+    acoplarAccesorioConductor: (socketId, objeto3D, opts) => pivotSockets.acoplarObjeto(socketId, objeto3D, opts),
+    establecerEtapaFrenoMotor,
+    ciclarFrenoMotor,
+    enfriarFrenos,
+    aplicarSacudidaSismica,
+    aplicarEfectosEventoExterno,
+    aplicarImpulsoQuimicaCarga,
+    configurarTuneoChicha,
+    instalarModFrankenstein,
+    obtenerTuneoChicha,
+    obtenerTelemetriaAndina,
     destruir
   };
 

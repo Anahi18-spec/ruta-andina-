@@ -1,0 +1,317 @@
+{
+  "proyecto": "ruta-andina",
+  "lote": 2,
+  "estandar": "GoldSrc-1998",
+  "lotes": {
+    "textures": {
+      "tex_arena_dunas": {
+        "ruta": "./assets/textures/tex_arena_dunas.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_hielo_grietas": {
+        "ruta": "./assets/textures/tex_hielo_grietas.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_lava_volcan": {
+        "ruta": "./assets/textures/tex_lava_volcan.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_lodo_selva": {
+        "ruta": "./assets/textures/tex_lodo_selva.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_rieles_tren": {
+        "ruta": "./assets/textures/tex_rieles_tren.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      },
+      "tex_roca_mina_cristal": {
+        "ruta": "./assets/textures/tex_roca_mina_cristal.png",
+        "ancho": 256,
+        "alto": 256,
+        "modo": "RGB"
+      }
+    },
+    "ui/logros": {
+      "logro_as-del-volante": {
+        "ruta": "./assets/ui/logros/logro_as-del-volante.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "logro_bloqueado": {
+        "ruta": "./assets/ui/logros/logro_bloqueado.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "logro_bomba-desactivada": {
+        "ruta": "./assets/ui/logros/logro_bomba-desactivada.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "logro_campeon-andino": {
+        "ruta": "./assets/ui/logros/logro_campeon-andino.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "logro_conductor-ejemplar": {
+        "ruta": "./assets/ui/logros/logro_conductor-ejemplar.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "logro_de-choza-a-mansion": {
+        "ruta": "./assets/ui/logros/logro_de-choza-a-mansion.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "logro_intocable": {
+        "ruta": "./assets/ui/logros/logro_intocable.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "logro_inversionista-andino": {
+        "ruta": "./assets/ui/logros/logro_inversionista-andino.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "logro_magnate-cordillera": {
+        "ruta": "./assets/ui/logros/logro_magnate-cordillera.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "logro_paquete-expres": {
+        "ruta": "./assets/ui/logros/logro_paquete-expres.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "logro_primer-sueldo": {
+        "ruta": "./assets/ui/logros/logro_primer-sueldo.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "logro_rey-de-la-bocina": {
+        "ruta": "./assets/ui/logros/logro_rey-de-la-bocina.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "logro_sobreviviente-infinito": {
+        "ruta": "./assets/ui/logros/logro_sobreviviente-infinito.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      }
+    },
+    "ui/mapas": {
+      "canon-de-los-faroles": {
+        "ruta": "./assets/ui/mapas/canon-de-los-faroles.png",
+        "ancho": 160,
+        "alto": 96,
+        "modo": "RGBA"
+      },
+      "canon-de-los-faroles_icono": {
+        "ruta": "./assets/ui/mapas/canon-de-los-faroles_icono.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "ceja-de-selva": {
+        "ruta": "./assets/ui/mapas/ceja-de-selva.png",
+        "ancho": 160,
+        "alto": 96,
+        "modo": "RGBA"
+      },
+      "ceja-de-selva_icono": {
+        "ruta": "./assets/ui/mapas/ceja-de-selva_icono.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "cumbre-volcanica": {
+        "ruta": "./assets/ui/mapas/cumbre-volcanica.png",
+        "ancho": 160,
+        "alto": 96,
+        "modo": "RGBA"
+      },
+      "cumbre-volcanica_icono": {
+        "ruta": "./assets/ui/mapas/cumbre-volcanica_icono.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "dunas-costeras": {
+        "ruta": "./assets/ui/mapas/dunas-costeras.png",
+        "ancho": 160,
+        "alto": 96,
+        "modo": "RGBA"
+      },
+      "dunas-costeras_icono": {
+        "ruta": "./assets/ui/mapas/dunas-costeras_icono.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "mina-subterranea": {
+        "ruta": "./assets/ui/mapas/mina-subterranea.png",
+        "ancho": 160,
+        "alto": 96,
+        "modo": "RGBA"
+      },
+      "mina-subterranea_icono": {
+        "ruta": "./assets/ui/mapas/mina-subterranea_icono.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "nevado-huascaran": {
+        "ruta": "./assets/ui/mapas/nevado-huascaran.png",
+        "ancho": 160,
+        "alto": 96,
+        "modo": "RGBA"
+      },
+      "nevado-huascaran_icono": {
+        "ruta": "./assets/ui/mapas/nevado-huascaran_icono.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "pueblo-en-fiesta": {
+        "ruta": "./assets/ui/mapas/pueblo-en-fiesta.png",
+        "ancho": 160,
+        "alto": 96,
+        "modo": "RGBA"
+      },
+      "pueblo-en-fiesta_icono": {
+        "ruta": "./assets/ui/mapas/pueblo-en-fiesta_icono.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "puente-del-abismo": {
+        "ruta": "./assets/ui/mapas/puente-del-abismo.png",
+        "ancho": 160,
+        "alto": 96,
+        "modo": "RGBA"
+      },
+      "puente-del-abismo_icono": {
+        "ruta": "./assets/ui/mapas/puente-del-abismo_icono.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "ruta-del-tren": {
+        "ruta": "./assets/ui/mapas/ruta-del-tren.png",
+        "ancho": 160,
+        "alto": 96,
+        "modo": "RGBA"
+      },
+      "ruta-del-tren_icono": {
+        "ruta": "./assets/ui/mapas/ruta-del-tren_icono.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "valle-del-condor": {
+        "ruta": "./assets/ui/mapas/valle-del-condor.png",
+        "ancho": 160,
+        "alto": 96,
+        "modo": "RGBA"
+      },
+      "valle-del-condor_icono": {
+        "ruta": "./assets/ui/mapas/valle-del-condor_icono.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      }
+    },
+    "ui/personajes": {
+      "llama_andina": {
+        "ruta": "./assets/ui/personajes/llama_andina.png",
+        "ancho": 128,
+        "alto": 128,
+        "modo": "RGBA"
+      },
+      "peaton_feria": {
+        "ruta": "./assets/ui/personajes/peaton_feria.png",
+        "ancho": 128,
+        "alto": 128,
+        "modo": "RGBA"
+      },
+      "policia_transito": {
+        "ruta": "./assets/ui/personajes/policia_transito.png",
+        "ancho": 128,
+        "alto": 128,
+        "modo": "RGBA"
+      },
+      "radio_locutor_cumbre": {
+        "ruta": "./assets/ui/personajes/radio_locutor_cumbre.png",
+        "ancho": 128,
+        "alto": 128,
+        "modo": "RGBA"
+      },
+      "repartidor_normal": {
+        "ruta": "./assets/ui/personajes/repartidor_normal.png",
+        "ancho": 128,
+        "alto": 128,
+        "modo": "RGBA"
+      },
+      "repartidor_victoria": {
+        "ruta": "./assets/ui/personajes/repartidor_victoria.png",
+        "ancho": 128,
+        "alto": 128,
+        "modo": "RGBA"
+      }
+    },
+    "ui/sombreros": {
+      "sombrero_casco-rally": {
+        "ruta": "./assets/ui/sombreros/sombrero_casco-rally.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "sombrero_chullo-andino": {
+        "ruta": "./assets/ui/sombreros/sombrero_chullo-andino.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "sombrero_corona-dorada": {
+        "ruta": "./assets/ui/sombreros/sombrero_corona-dorada.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "sombrero_gorra-clasica": {
+        "ruta": "./assets/ui/sombreros/sombrero_gorra-clasica.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      },
+      "sombrero_sombrero-copa": {
+        "ruta": "./assets/ui/sombreros/sombrero_sombrero-copa.png",
+        "ancho": 64,
+        "alto": 64,
+        "modo": "RGBA"
+      }
+    }
+  }
+}

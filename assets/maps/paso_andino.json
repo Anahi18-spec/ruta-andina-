@@ -1,0 +1,254 @@
+{
+  "id": "paso_andino",
+  "nombre": "Paso Andino de la Cordillera",
+  "version": "1.0.0",
+  "tema": "andino",
+  "biomaAsociado": "valle-del-condor",
+  "descripcion": "Corredor modular de alta montaña con tramos de piedra, puente colgante andino, túnel excavado, taller vial de mantenimiento y estación de despacho.",
+  "paleta": {
+    "asfalto": "#3f4652",
+    "borde": "#c2a878",
+    "muro": "#7c6552",
+    "roca": "#665243",
+    "madera": "#8c5a32",
+    "metal": "#5b6978",
+    "techo": "#9a3412",
+    "acento": "#f59e0b",
+    "estacion": "#b07d4f",
+    "luzEmisiva": "#fde047",
+    "baliza": "#fb923c"
+  },
+  "spawn": {
+    "posicion": [0, 0, 0],
+    "rotacionY": 0
+  },
+  "nodos": [
+    {
+      "id": "paso_tramo_salida",
+      "tipo": "tramo",
+      "posicion": [0, 0, -24],
+      "rotacion": [0, 0, 0],
+      "dimensiones": { "ancho": 14, "largo": 36, "alto": 2.4 },
+      "estilo": "andino",
+      "propiedades": {
+        "conHitos": true,
+        "conQuitamiedos": true,
+        "etiqueta": "Recta de Salida Andina"
+      },
+      "colisiones": [
+        {
+          "id": "paso_tramo_salida_borde_izq",
+          "offset": [-8.2, 0, 0],
+          "dimensiones": [1.1, 1.4, 34],
+          "etiqueta": "barrera_andina"
+        },
+        {
+          "id": "paso_tramo_salida_borde_der",
+          "offset": [8.2, 0, 0],
+          "dimensiones": [1.1, 1.4, 34],
+          "etiqueta": "barrera_andina"
+        }
+      ]
+    },
+    {
+      "id": "paso_zona_mantenimiento_01",
+      "tipo": "zona_mantenimiento",
+      "posicion": [-11.5, 0, -64],
+      "rotacion": [0, 0, 0],
+      "dimensiones": { "ancho": 9, "largo": 24, "alto": 5.2 },
+      "estilo": "andino",
+      "propiedades": {
+        "nombreTaller": "Taller Vial Don Rogelio",
+        "lado": "izquierdo",
+        "conElevador": true
+      },
+      "colisiones": [
+        {
+          "id": "paso_taller_muro_fondo",
+          "offset": [-4.4, 0, 0],
+          "dimensiones": [1.0, 4.4, 22],
+          "etiqueta": "muro_taller"
+        },
+        {
+          "id": "paso_taller_pilar_norte",
+          "offset": [3.6, 0, -10.5],
+          "dimensiones": [0.9, 4.4, 0.9],
+          "etiqueta": "pilar_taller"
+        },
+        {
+          "id": "paso_taller_pilar_sur",
+          "offset": [3.6, 0, 10.5],
+          "dimensiones": [0.9, 4.4, 0.9],
+          "etiqueta": "pilar_taller"
+        }
+      ]
+    },
+    {
+      "id": "paso_tunel_quebrada",
+      "tipo": "tunel",
+      "posicion": [0, 0, -96],
+      "rotacion": [0, 0, 0],
+      "dimensiones": { "ancho": 14.4, "largo": 34, "alto": 7.4 },
+      "estilo": "andino",
+      "propiedades": {
+        "arcos": 5,
+        "luminarias": 4,
+        "etiqueta": "Túnel de la Quebrada"
+      },
+      "colisiones": [
+        {
+          "id": "paso_tunel_pared_izq",
+          "offset": [-8.1, 0, 0],
+          "dimensiones": [1.5, 6.8, 34],
+          "etiqueta": "pared_tunel"
+        },
+        {
+          "id": "paso_tunel_pared_der",
+          "offset": [8.1, 0, 0],
+          "dimensiones": [1.5, 6.8, 34],
+          "etiqueta": "pared_tunel"
+        }
+      ]
+    },
+    {
+      "id": "paso_puente_condor",
+      "tipo": "puente",
+      "posicion": [0, 0, -140],
+      "rotacion": [0, 0, 0],
+      "dimensiones": { "ancho": 13.6, "largo": 42, "alto": 9.5 },
+      "estilo": "andino",
+      "propiedades": {
+        "tipoPuente": "colgante",
+        "torres": 2,
+        "pilaresInferiores": 4,
+        "etiqueta": "Puente del Cóndor"
+      },
+      "colisiones": [
+        {
+          "id": "paso_puente_baranda_izq",
+          "offset": [-7.4, 0, 0],
+          "dimensiones": [0.9, 1.8, 42],
+          "etiqueta": "baranda_puente"
+        },
+        {
+          "id": "paso_puente_baranda_der",
+          "offset": [7.4, 0, 0],
+          "dimensiones": [0.9, 1.8, 42],
+          "etiqueta": "baranda_puente"
+        }
+      ]
+    },
+    {
+      "id": "paso_tramo_altiplano",
+      "tipo": "tramo",
+      "posicion": [0, 0, -196],
+      "rotacion": [0, 0.04, 0],
+      "dimensiones": { "ancho": 14, "largo": 46, "alto": 2.4 },
+      "estilo": "andino",
+      "propiedades": {
+        "conHitos": true,
+        "conQuitamiedos": true,
+        "etiqueta": "Tramo del Altiplano"
+      },
+      "colisiones": [
+        {
+          "id": "paso_altiplano_borde_izq",
+          "offset": [-8.4, 0, 0],
+          "dimensiones": [1.1, 1.4, 44],
+          "etiqueta": "barrera_andina"
+        },
+        {
+          "id": "paso_altiplano_borde_der",
+          "offset": [8.4, 0, 0],
+          "dimensiones": [1.1, 1.4, 44],
+          "etiqueta": "barrera_andina"
+        }
+      ]
+    },
+    {
+      "id": "paso_estacion_cumbre",
+      "tipo": "estacion",
+      "posicion": [12.5, 0, -252],
+      "rotacion": [0, 0, 0],
+      "dimensiones": { "ancho": 10, "largo": 28, "alto": 6.4 },
+      "estilo": "andino",
+      "propiedades": {
+        "nombreEstacion": "Estación Cumbre Andina",
+        "lado": "derecho",
+        "conAntena": true,
+        "conAguayo": true
+      },
+      "colisiones": [
+        {
+          "id": "paso_estacion_edificio",
+          "offset": [3.2, 0, 0],
+          "dimensiones": [4.4, 5.4, 24],
+          "etiqueta": "edificio_estacion"
+        }
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "id": "trg_paso_mantenimiento",
+      "tipo": "zona_mantenimiento",
+      "evento": "reparacion_vehiculo",
+      "nodoId": "paso_zona_mantenimiento_01",
+      "posicion": [-8.5, 0, -64],
+      "dimensiones": [6.5, 4.0, 18.0],
+      "rotacionY": 0,
+      "unaVez": false,
+      "cooldown": 4.0,
+      "datos": {
+        "titulo": "Zona de Mantenimiento Andina",
+        "mensaje": "Taller vial activo: revisión rápida de frenos y suspensión.",
+        "reparacion": 1
+      }
+    },
+    {
+      "id": "trg_paso_tunel_entrada",
+      "tipo": "entrada_tunel",
+      "evento": "cambio_iluminacion_tunel",
+      "nodoId": "paso_tunel_quebrada",
+      "posicion": [0, 0, -82],
+      "dimensiones": [12.0, 5.0, 6.0],
+      "rotacionY": 0,
+      "unaVez": false,
+      "cooldown": 3.0,
+      "datos": {
+        "titulo": "Túnel de la Quebrada",
+        "mensaje": "Ingresando al túnel andino: enciende faros y mantén el carril."
+      }
+    },
+    {
+      "id": "trg_paso_puente_alerta",
+      "tipo": "alerta_puente",
+      "evento": "rafaga_puente",
+      "nodoId": "paso_puente_condor",
+      "posicion": [0, 0, -124],
+      "dimensiones": [11.0, 5.0, 7.0],
+      "rotacionY": 0,
+      "unaVez": false,
+      "cooldown": 3.5,
+      "datos": {
+        "titulo": "Puente del Cóndor",
+        "mensaje": "Cruce sobre el cañón: modera velocidad por viento lateral."
+      }
+    },
+    {
+      "id": "trg_paso_estacion_cumbre",
+      "tipo": "estacion_entrega",
+      "evento": "arribo_estacion",
+      "nodoId": "paso_estacion_cumbre",
+      "posicion": [8.5, 0, -252],
+      "dimensiones": [7.0, 4.5, 20.0],
+      "rotacionY": 0,
+      "unaVez": false,
+      "cooldown": 4.0,
+      "datos": {
+        "titulo": "Estación Cumbre Andina",
+        "mensaje": "Zona de despacho alcanzada: registra tu entrega de carga."
+      }
+    }
+  ]
+}

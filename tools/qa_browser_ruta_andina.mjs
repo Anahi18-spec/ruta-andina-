@@ -95,23 +95,159 @@ async function ejecutarQA() {
     });
 
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
-    await page.waitForTimeout(1800);
+    await page.waitForTimeout(1600);
 
-    const botonRanura = page.locator('[data-slot-id="SLOT_1"], button:has-text("Jugar"), button:has-text("Nueva Partida"), button:has-text("Cargar Partida")').first();
-    if (await botonRanura.count()) {
-      try {
-        await botonRanura.click({ timeout: 2500 });
-        await page.waitForTimeout(900);
-      } catch {}
+    const estadoMenuInicial = await page.evaluate(() => ({
+      menuRanuras: Boolean(document.getElementById('ruta-andina-menu-ranuras')),
+      cantidadRanuras: document.querySelectorAll('#ruta-andina-menu-ranuras [data-slot-id]').length,
+      cineMontada: Boolean(document.getElementById('ruta-andina-hud-cinematica')),
+      cargaMontada: Boolean(document.getElementById('ruta-andina-pantalla-carga')),
+      hudOculto: Boolean(document.querySelector('.hud')?.hidden),
+      overlaysGameplay: [
+        'aviso-puntero-ruta',
+        'minimapa-radar-circular',
+        'walkie-talkie-rogelio',
+        'hud-radio-andina',
+        'hud-telemetria-frenos',
+        'hud-telemetria-altitud',
+        'hud-evento-dinamico'
+      ].filter(id => Boolean(document.getElementById(id)))
+    }));
+
+    if (!estadoMenuInicial.menuRanuras || estadoMenuInicial.cantidadRanuras !== 3 || !estadoMenuInicial.hudOculto || estadoMenuInicial.overlaysGameplay.length > 0) {
+      throw new Error(`Fallo aislamiento DOM en INITIAL_MENU: ${JSON.stringify(estadoMenuInicial)}`);
+    }
+
+    const botonRanura = page.locator('[data-slot-id="SLOT_1"]').first();
+    await botonRanura.click({ timeout: 2500 });
+    await page.waitForTimeout(550);
+
+    const estadoIntro = await page.evaluate(() => ({
+      menuRanuras: Boolean(document.getElementById('ruta-andina-menu-ranuras')),
+      cineMontada: Boolean(document.getElementById('ruta-andina-hud-cinematica')),
+      hudOculto: Boolean(document.querySelector('.hud')?.hidden),
+      overlaysGameplay: [
+        'aviso-puntero-ruta',
+        'minimapa-radar-circular',
+        'walkie-talkie-rogelio',
+        'hud-radio-andina'
+      ].filter(id => Boolean(document.getElementById(id)))
+    }));
+
+    if (estadoIntro.menuRanuras || !estadoIntro.cineMontada || !estadoIntro.hudOculto || estadoIntro.overlaysGameplay.length > 0) {
+      throw new Error(`Fallo aislamiento DOM en INTRO_CINEMATIC: ${JSON.stringify(estadoIntro)}`);
     }
 
     await page.keyboard.press('Space');
-    await page.waitForTimeout(900);
+    await page.waitForTimeout(1600);
 
+    await page.keyboard.press('KeyB');
+    await page.keyboard.press('KeyT');
     await page.keyboard.down('KeyW');
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(550);
     await page.keyboard.up('KeyW');
+    await page.waitForTimeout(250);
+
+    const estadoGameplay = await page.evaluate(() => {
+      const rect = id => {
+        const el = document.getElementById(id);
+        if (!el || el.hidden) return null;
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+      };
+      const intersecta = (a, b) => Boolean(a && b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
+      const rWalkie = rect('walkie-talkie-rogelio');
+      const rRadio = rect('hud-radio-andina');
+      const rRadar = rect('minimapa-radar-circular');
+      const rEvento = rect('hud-evento-dinamico');
+      const rAvisoPuntero = rect('aviso-puntero-ruta');
+      const rBrujula = rect('brujula-puesto');
+      return {
+        menuRanuras: Boolean(document.getElementById('ruta-andina-menu-ranuras')),
+        cineMontada: Boolean(document.getElementById('ruta-andina-hud-cinematica')),
+        cargaMontada: Boolean(document.getElementById('ruta-andina-pantalla-carga')),
+        hudVisible: Boolean(document.querySelector('.hud') && !document.querySelector('.hud').hidden),
+        frenosSub: document.getElementById('hud-frenos-sub')?.textContent || '',
+        altitudTexto: document.getElementById('hud-altitud-msnm')?.textContent || '',
+        eventoTexto: document.getElementById('hud-evento-titulo')?.textContent || '',
+        radioTexto: document.getElementById('hud-radio-estacion')?.textContent || '',
+        solapamientoWalkieRadio: intersecta(rWalkie, rRadio),
+        solapamientoRadarRadio: intersecta(rRadar, rRadio),
+        solapamientoEventoRadio: intersecta(rEvento, rRadio),
+        solapamientoAvisoBrujula: intersecta(rAvisoPuntero, rBrujula)
+      };
+    });
+
+    if (
+      estadoGameplay.menuRanuras ||
+      estadoGameplay.cineMontada ||
+      estadoGameplay.cargaMontada ||
+      !estadoGameplay.hudVisible ||
+      !estadoGameplay.frenosSub.includes('E1/3') ||
+      !estadoGameplay.altitudTexto.includes('msnm') ||
+      !estadoGameplay.eventoTexto ||
+      !estadoGameplay.radioTexto.includes('AM') ||
+      estadoGameplay.solapamientoWalkieRadio ||
+      estadoGameplay.solapamientoRadarRadio ||
+      estadoGameplay.solapamientoEventoRadio ||
+      estadoGameplay.solapamientoAvisoBrujula
+    ) {
+      throw new Error(`Fallo HUD GoldSrc o solapamiento en GAMEPLAY: ${JSON.stringify(estadoGameplay)}`);
+    }
+
+    await page.screenshot({ path: path.join(EXPORTS_DIR, 'qa_last_frame.png') });
+
+    await page.keyboard.press('F9');
+    await page.waitForTimeout(250);
+    await page.keyboard.down('KeyI');
+    await page.waitForTimeout(180);
+    await page.keyboard.up('KeyI');
+    const estadoTrailerActivo = await page.evaluate(() => {
+      const hud = document.querySelector('.hud');
+      const estiloHud = hud ? getComputedStyle(hud) : null;
+      return {
+        modoTrailer: document.body.dataset.modoTrailer,
+        hudOcultoVisual: Boolean(estiloHud && (estiloHud.visibility === 'hidden' || Number(estiloHud.opacity) === 0))
+      };
+    });
+    if (estadoTrailerActivo.modoTrailer !== 'true' || !estadoTrailerActivo.hudOcultoVisual) {
+      throw new Error(`Fallo activacion camara trailer F9: ${JSON.stringify(estadoTrailerActivo)}`);
+    }
+    await page.keyboard.press('F9');
+    await page.waitForTimeout(250);
+    const estadoTrailerCerrado = await page.evaluate(() => ({
+      modoTrailer: document.body.dataset.modoTrailer,
+      hudVisible: Boolean(document.querySelector('.hud') && !document.querySelector('.hud').hidden)
+    }));
+    if (estadoTrailerCerrado.modoTrailer !== 'false' || !estadoTrailerCerrado.hudVisible) {
+      throw new Error(`Fallo salida camara trailer F9: ${JSON.stringify(estadoTrailerCerrado)}`);
+    }
+
+    await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
+    const botonRanurasPausa = page.locator('#boton-ranuras-pausa').first();
+    if (await botonRanurasPausa.count()) {
+      await botonRanurasPausa.click({ timeout: 2500 });
+      await page.waitForTimeout(500);
+      const retornoMenu = await page.evaluate(() => ({
+        menuRanuras: Boolean(document.getElementById('ruta-andina-menu-ranuras')),
+        cantidadRanuras: document.querySelectorAll('#ruta-andina-menu-ranuras [data-slot-id]').length,
+        hudOculto: Boolean(document.querySelector('.hud')?.hidden),
+        overlaysResiduales: [
+          'aviso-puntero-ruta',
+          'panel-pausa-ruta',
+          'minimapa-radar-circular',
+          'walkie-talkie-rogelio',
+          'hud-radio-andina',
+          'hud-telemetria-frenos',
+          'hud-telemetria-altitud',
+          'hud-evento-dinamico'
+        ].filter(id => Boolean(document.getElementById(id)))
+      }));
+      if (!retornoMenu.menuRanuras || retornoMenu.cantidadRanuras !== 3 || !retornoMenu.hudOculto || retornoMenu.overlaysResiduales.length > 0) {
+        throw new Error(`Fallo desmontaje completo al regresar a INITIAL_MENU: ${JSON.stringify(retornoMenu)}`);
+      }
+    }
 
     canvasStats = await page.evaluate(() => {
       const c = document.querySelector('canvas');
@@ -120,7 +256,6 @@ async function ejecutarQA() {
       return { exists: true, width: r.width, height: r.height };
     });
 
-    await page.screenshot({ path: path.join(EXPORTS_DIR, 'qa_last_frame.png') });
     await context.close();
   } finally {
     if (browser) await browser.close();
@@ -130,13 +265,14 @@ async function ejecutarQA() {
   const reporte = {
     url,
     canvasStats,
+    modoTrailerVerificado: true,
     pageErrorCount: pageErrors.length,
     consoleErrorCount: consoleErrors.length,
     pageErrors,
     consoleErrors,
     screenshot: path.join('exports', 'qa_last_frame.png')
   };
-  fs.writeFileSync(path.join(EXPORTS_DIR, 'qa_browser_report.json'), JSON.stringify(report, null, 2), 'utf8');
+  fs.writeFileSync(path.join(EXPORTS_DIR, 'qa_browser_report.json'), JSON.stringify(reporte, null, 2), 'utf8');
 
   if (!canvasStats?.exists || canvasStats.width < 100 || canvasStats.height < 100) {
     console.error('[QA FAIL] No se detecto canvas WebGL visible:', canvasStats);

@@ -1,0 +1,14 @@
+{
+  "url": "http://127.0.0.1:5179/",
+  "canvasStats": {
+    "exists": true,
+    "width": 1280,
+    "height": 720
+  },
+  "modoTrailerVerificado": true,
+  "pageErrorCount": 0,
+  "consoleErrorCount": 0,
+  "pageErrors": [],
+  "consoleErrors": [],
+  "screenshot": "exports\\qa_last_frame.png"
+}

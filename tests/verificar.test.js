@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import http from 'node:http';
 import { register } from 'node:module';
 import {
@@ -79,7 +79,21 @@ import {
   establecerUrgenciaMusical,
   obtenerEstadoMusicaAdaptativa,
   actualizarAudioClima,
-  reproducirRogerBeepWalkie
+  reproducirRogerBeepWalkie,
+  obtenerEstadoQuimicaCarga,
+  configurarBahiaQuimicaCarga,
+  obtenerEstadoEventosAndinos,
+  dispararEventoAndino,
+  obtenerEstadoRadioAndina,
+  sintonizarRadioAndina,
+  alternarRadioAndina,
+  establecerHoraAndina,
+  ofrecerChallaAndina,
+  responderPasajeraFantasma,
+  obtenerTuneoChichaPartida,
+  configurarTuneoChichaPartida,
+  instalarModFrankensteinPartida,
+  obtenerResumenMecanicasAndinas
 } from '../src/partida.js';
 import {
   crearCajaAABB,
@@ -93,6 +107,7 @@ import {
 } from '../src/colisiones.js';
 import {
   crearInterfaz,
+  crearControladorCamaraTrailer,
   obtenerConsejoDonRogelio,
   calcularDatosRadarCircular,
   MAPAS_INTERFAZ
@@ -105,6 +120,28 @@ const MODULOS = [
   'src/colisiones.js',
   'src/partida.js',
   'src/interfaz.js'
+];
+
+const MODULOS_NUEVOS_BLOQUE_1 = [
+  'src/fsm.js',
+  'src/cinematica.js',
+  'src/guardado.js',
+  'src/estados_juego.js',
+  'src/goldsrc.js'
+];
+
+const MODULOS_NUEVOS_BLOQUE_2 = [
+  'src/mapas_modulares.js'
+];
+
+const MODULOS_NUEVOS_BLOQUE_3 = [
+  'src/animacion_rig.js'
+];
+
+const MODULOS_NUEVOS_BLOQUE_4 = [
+  'src/fisica_andina.js',
+  'src/quimica_eventos.js',
+  'src/radio_chicha.js'
 ];
 
 function contieneComentariosJS(codigo) {
@@ -135,14 +172,37 @@ function contieneComentariosJS(codigo) {
 }
 
 test('todos los modulos en src/, server.js, index.html y tests estan libres de comentarios JS', () => {
-  for (const ruta of [...MODULOS, 'server.js', 'tests/verificar.test.js']) {
+  const todosSrc = readdirSync('src')
+    .filter(nombre => nombre.endsWith('.js'))
+    .sort()
+    .map(nombre => `src/${nombre}`);
+  const archivosJS = [...new Set([
+    ...MODULOS,
+    ...MODULOS_NUEVOS_BLOQUE_1,
+    ...MODULOS_NUEVOS_BLOQUE_2,
+    ...MODULOS_NUEVOS_BLOQUE_3,
+    ...MODULOS_NUEVOS_BLOQUE_4,
+    ...todosSrc,
+    'server.js',
+    'tests/verificar.test.js',
+    'tools/qa_browser_ruta_andina.mjs'
+  ])];
+  for (const ruta of archivosJS) {
     const contenido = readFileSync(ruta, 'utf8');
     assert.equal(contieneComentariosJS(contenido), false, `${ruta} contiene comentarios`);
   }
   const html = readFileSync('index.html', 'utf8');
+  assert.equal(html.includes('<!--'), false, 'index.html contiene comentarios HTML');
+  const estilo = html.match(/<style>([\s\S]*?)<\/style>/);
+  if (estilo) {
+    assert.equal(estilo[1].includes('/*'), false, 'index.html contiene comentarios CSS');
+  }
   const scriptModulo = html.match(/<script type="module">([\s\S]*?)<\/script>/);
   assert.ok(scriptModulo, 'index.html no contiene script de tipo module');
   assert.equal(contieneComentariosJS(scriptModulo[1]), false, 'index.html contiene comentarios JS');
+  const trailerPy = readFileSync('docs/rescate_greenfield/trailer_assembler.py', 'utf8');
+  const lineasConComentarioPy = trailerPy.split(/\r?\n/).filter(l => /(^|\s)#/.test(l));
+  assert.equal(lineasConComentarioPy.length, 0, 'trailer_assembler.py contiene comentarios Python');
 });
 
 test('index.html importa los 5 modulos requeridos', () => {
@@ -937,34 +997,45 @@ test('partida e interfaz fase 4: 10 biomas sincronizados y Turno Infinito (+18s 
 
 test('escenario fase 4: 10 biomas tematicos, clima, trenes, trafico vivo reactivo a H y Turno Infinito determinista', async () => {
   const codigoThreeMock = [
-    'class Vec3 { constructor(x=0,y=0,z=0){this.x=x;this.y=y;this.z=z;} set(x,y,z){this.x=x;this.y=y;this.z=z;return this;} setScalar(s){this.x=s;this.y=s;this.z=s;return this;} copy(v){this.x=v.x;this.y=v.y;this.z=v.z;return this;} lerp(v,a){this.x+=(v.x-this.x)*a;this.y+=(v.y-this.y)*a;this.z+=(v.z-this.z)*a;return this;} add(v){this.x+=v.x;this.y+=v.y;this.z+=v.z;return this;} }',
-    'class Obj3D { constructor(){this.children=[];this.position=new Vec3();this.rotation=new Vec3();this.scale=new Vec3(1,1,1);this.visible=true;this.name="";} add(c){this.children.push(c);} remove(c){const i=this.children.indexOf(c);if(i>=0)this.children.splice(i,1);} getObjectByName(n){if(this.name===n)return this;for(const c of this.children){if(c&&c.getObjectByName){const r=c.getObjectByName(n);if(r)return r;}}return null;} }',
-    'class BaseGeom { setAttribute(){} setIndex(){} computeVertexNormals(){} rotateX(){} rotateY(){} rotateZ(){} dispose(){} }',
-    'class BaseMat { constructor(o={}){Object.assign(this,o);this.color={setHex(){}};this.emissive={setHex(){}};} dispose(){} }',
+    'class Vec3 { constructor(x=0,y=0,z=0){this.x=x;this.y=y;this.z=z;this.isVector3=true;} set(x,y,z){this.x=x;this.y=y;this.z=z;return this;} setScalar(s){this.x=s;this.y=s;this.z=s;return this;} copy(v){this.x=v.x;this.y=v.y;this.z=v.z;return this;} clone(){return new Vec3(this.x,this.y,this.z);} lerp(v,a){this.x+=(v.x-this.x)*a;this.y+=(v.y-this.y)*a;this.z+=(v.z-this.z)*a;return this;} add(v){this.x+=v.x;this.y+=v.y;this.z+=v.z;return this;} }',
+    'class Obj3D { constructor(){this.isObject3D=true;this.children=[];this.position=new Vec3();this.rotation=new Vec3();this.scale=new Vec3(1,1,1);this.visible=true;this.name="";this.parent=null;this.userData={};this.matrixAutoUpdate=true;} add(...cs){for(const c of cs){if(!c)continue;c.parent=this;this.children.push(c);}} remove(c){const i=this.children.indexOf(c);if(i>=0){this.children.splice(i,1);c.parent=null;}} traverse(fn){fn(this);for(const c of this.children){if(c&&c.traverse)c.traverse(fn);}} getObjectByName(n){if(this.name===n)return this;for(const c of this.children){if(c&&c.getObjectByName){const r=c.getObjectByName(n);if(r)return r;}}return null;} clone(rec=true){const copy=new this.constructor(this.geometry,this.material);copy.name=this.name;copy.visible=this.visible;copy.position.copy(this.position);copy.rotation.copy(this.rotation);copy.scale.copy(this.scale);copy.userData={...this.userData};if(this.isSkinnedMesh&&this.skeleton){copy.bind(this.skeleton);}if(rec){for(const c of this.children){if(c&&c.clone)copy.add(c.clone(true));}}return copy;} updateMatrix(){this.matrixUpdated=true;} updateMatrixWorld(){this.matrixWorldUpdated=true;} }',
+    'class BaseGeom { constructor(){this.attributes={};this.parameters={};} setAttribute(n,a){this.attributes[n]=a;} getAttribute(n){return this.attributes[n]||null;} setIndex(){} computeVertexNormals(){} computeBoundingBox(){} computeBoundingSphere(){} translate(){} applyMatrix4(m){this.appliedMatrix=m;} rotateX(){} rotateY(){} rotateZ(){} dispose(){} }',
+    'class BaseMat { constructor(o={}){this.isMaterial=true;this.userData={};Object.assign(this,o);if(!this.color||!this.color.isColor)this.color=new Color(o.color??0xffffff);if(!this.emissive||!this.emissive.isColor)this.emissive=new Color(o.emissive??0x000000);} dispose(){this.disposed=true;} }',
     'export const SRGBColorSpace = "srgb";',
+    'export const NoColorSpace = "";',
+    'export const NearestFilter = 1003;',
     'export const RepeatWrapping = 1000;',
+    'export const FrontSide = 0;',
     'export const DoubleSide = 2;',
     'export const BackSide = 1;',
+    'export const MathUtils = { lerp(a,b,t){return a+(b-a)*t;} };',
     'export class Vector3 extends Vec3 {}',
     'export class Object3D extends Obj3D {}',
-    'export class Color { constructor(c){this.c=c;} }',
+    'export class Color { constructor(c=0xffffff){this.isColor=true;this.c=c;this.r=0.5;this.g=0.5;this.b=0.5;} setHex(h){this.c=h;return this;} getHex(){return typeof this.c==="number"?this.c:0;} clone(){return new Color(this.c);} }',
     'export class FogExp2 { constructor(c,d){this.c=c;this.d=d;} }',
     'export class Group extends Obj3D {}',
-    'export class Scene extends Obj3D {}',
-    'export class Mesh extends Obj3D { constructor(g,m){super();this.geometry=g;this.material=m;} }',
+    'export class Scene extends Obj3D { constructor(){super();this.isScene=true;} }',
+    'export class Mesh extends Obj3D { constructor(g,m){super();this.isMesh=true;this.geometry=g;this.material=m;} }',
+    'export class Bone extends Obj3D { constructor(){super();this.isBone=true;} }',
+    'export class Skeleton { constructor(bones=[]){this.bones=bones;this.updatedCount=0;} update(){this.updatedCount+=1;} calculateInverses(){} dispose(){this.disposed=true;} }',
+    'export class SkinnedMesh extends Mesh { constructor(g,m){super(g,m);this.isSkinnedMesh=true;this.skeleton=null;} bind(sk){this.skeleton=sk;} }',
+    'export class Matrix4 { constructor(){this.elements=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];} makeScale(x,y,z){this.elements[0]=x;this.elements[5]=y;this.elements[10]=z;return this;} }',
+    'export class AnimationMixer { constructor(root){this.root=root;this.time=0;} clipAction(clip){return { clip, played:false, reset(){return this;}, play(){this.played=true;return this;}, fadeOut(){return this;}, setEffectiveTimeScale(){return this;} };} update(dt){this.time+=dt;} stopAllAction(){} }',
     'export class Sprite extends Obj3D { constructor(m){super();this.material=m;} }',
+    'export class AmbientLight extends Obj3D {}',
     'export class HemisphereLight extends Obj3D {}',
     'export class PointLight extends Obj3D {}',
     'export class SpotLight extends Obj3D {}',
     'export class DirectionalLight extends Obj3D { constructor(){super();this.shadow={mapSize:{set(){}},camera:{}}; } }',
-    'export class CanvasTexture { constructor(){this.repeat={set(){}};this.offset={x:0,y:0};} dispose(){} }',
-    'export class CatmullRomCurve3 { constructor(p){this.points=p;} }',
+    'export class CanvasTexture { constructor(){this.isTexture=true;this.colorSpace="";this.repeat={set(){}};this.offset={x:0,y:0};} dispose(){} }',
+    'export class CatmullRomCurve3 { constructor(p){this.points=p;} getPointAt(u,target=new Vec3()){const idx=Math.min(this.points.length-1,Math.floor(u*(this.points.length-1)));const p=this.points[idx]||new Vec3();target.copy(p);return target;} }',
     'export class BufferGeometry extends BaseGeom {}',
-    'export class Float32BufferAttribute { constructor(a,s){this.array=a;this.itemSize=s;} }',
-    'export class BoxGeometry extends BaseGeom {}',
+    'export class Float32BufferAttribute { constructor(a,s){this.array=a;this.itemSize=s;this.count=Math.floor(a.length/s);} }',
+    'export class Uint16BufferAttribute { constructor(a,s){this.array=a;this.itemSize=s;this.count=Math.floor(a.length/s);} }',
+    'export class BoxGeometry extends BaseGeom { constructor(w=1,h=1,d=1){super();this.parameters={width:w,height:h,depth:d};} }',
     'export class PlaneGeometry extends BaseGeom {}',
-    'export class SphereGeometry extends BaseGeom {}',
-    'export class CylinderGeometry extends BaseGeom {}',
+    'export class SphereGeometry extends BaseGeom { constructor(r=1){super();this.parameters={radius:r};} }',
+    'export class CylinderGeometry extends BaseGeom { constructor(rt=1,rb=1,h=1){super();this.parameters={radiusTop:rt,radiusBottom:rb,height:h};} }',
     'export class ConeGeometry extends BaseGeom {}',
     'export class CapsuleGeometry extends BaseGeom {}',
     'export class CircleGeometry extends BaseGeom {}',
@@ -974,9 +1045,10 @@ test('escenario fase 4: 10 biomas tematicos, clima, trenes, trafico vivo reactiv
     'export class IcosahedronGeometry extends BaseGeom {}',
     'export class DodecahedronGeometry extends BaseGeom {}',
     'export class OctahedronGeometry extends BaseGeom {}',
-    'export class MeshStandardMaterial extends BaseMat {}',
-    'export class MeshBasicMaterial extends BaseMat {}',
-    'export class SpriteMaterial extends BaseMat {}'
+    'export class MeshStandardMaterial extends BaseMat { constructor(o={}){super(o);this.isMeshStandardMaterial=true;} }',
+    'export class MeshLambertMaterial extends BaseMat { constructor(o={}){super(o);this.isMeshLambertMaterial=true;} }',
+    'export class MeshBasicMaterial extends BaseMat { constructor(o={}){super(o);this.isMeshBasicMaterial=true;} }',
+    'export class SpriteMaterial extends BaseMat { constructor(o={}){super(o);this.isSpriteMaterial=true;} }'
   ].join('\n');
 
   const loaderSrc = `export async function resolve(specifier, context, nextResolve) {
@@ -1238,4 +1310,1444 @@ test('partida e interfaz fase 6: musica adaptativa 10 biomas (+15% <10s), HUD To
   assert.equal(snapRadar.puestos.length, 1);
   assert.equal(ui.obtenerEstadoUI().ultimoPopupFlotante.texto, '+S/ 150 ¡ENTREGA PERFECTA!');
   ui.destruir();
+});
+
+test('bloque 1: GoldSrcMaterialFactory, SistemaGuardado 3 ranuras, FSM completa con LOADING_SCREEN y EstadoGameplay', async () => {
+  const THREE = await import('three');
+  const { ESTADOS_JUEGO, GameStateMachine } = await import('../src/fsm.js');
+  const { CinematicCameraTrack } = await import('../src/cinematica.js');
+  const { SistemaGuardado, RANURAS_GUARDADO } = await import('../src/guardado.js');
+  const {
+    EstadoMenuInicial,
+    EstadoIntroCinematica,
+    EstadoPantallaCarga,
+    EstadoGameplay
+  } = await import('../src/estados_juego.js');
+  const { GoldSrcMaterialFactory } = await import('../src/goldsrc.js');
+
+  const tex = new THREE.CanvasTexture();
+  const matPbr = new THREE.MeshStandardMaterial({
+    color: 0xcc6633,
+    map: tex,
+    normalMap: new THREE.CanvasTexture(),
+    roughnessMap: new THREE.CanvasTexture()
+  });
+  const escenaGold = new THREE.Scene();
+  const malla = new THREE.Mesh(new THREE.BoxGeometry(), matPbr);
+  escenaGold.add(malla);
+  const reporteGold = GoldSrcMaterialFactory.aplicarPoliticaEscena(escenaGold);
+  assert.equal(reporteGold.mallasProcesadas, 1);
+  assert.equal(reporteGold.materialesConvertidos, 1);
+  assert.equal(malla.material.isMeshLambertMaterial, true);
+  assert.equal(malla.material.flatShading, true);
+  assert.equal(malla.material.normalMap, null);
+  assert.equal(malla.material.roughnessMap, undefined);
+  assert.equal(tex.minFilter, THREE.NearestFilter);
+  assert.equal(tex.magFilter, THREE.NearestFilter);
+  assert.equal(tex.generateMipmaps, false);
+
+  const storageAnterior = globalThis.localStorage;
+  globalThis.localStorage = crearStorageMemoria();
+  try {
+    assert.equal(SistemaGuardado.establecerRanuraActiva('SLOT_2'), true);
+    assert.equal(SistemaGuardado.obtenerRanuraActiva(), RANURAS_GUARDADO.SLOT_2);
+    const datosSlot2 = SistemaGuardado.cargarDatosRanura('SLOT_2');
+    assert.equal(datosSlot2.slotId, RANURAS_GUARDADO.SLOT_2);
+    assert.equal(datosSlot2.dinero, 50);
+    datosSlot2.dinero = 320;
+    assert.equal(SistemaGuardado.guardarDatosRanura('SLOT_2', datosSlot2), true);
+    const catalogo = SistemaGuardado.obtenerCatalogoRanuras();
+    assert.equal(catalogo.length, 3);
+    assert.equal(catalogo[1].id, 'SLOT_2');
+    assert.equal(catalogo[1].ocupada, true);
+    assert.equal(catalogo[1].dinero, 320);
+  } finally {
+    globalThis.localStorage = storageAnterior;
+  }
+
+  let trackCompletado = false;
+  const track = CinematicCameraTrack.crearSecuenciaIntroAndina({}, {
+    onCompletar: () => {
+      trackCompletado = true;
+    }
+  });
+  track.iniciar();
+  assert.equal(track.duracionTotal, 27);
+  assert.equal(track.saltar(), true);
+  assert.equal(trackCompletado, true);
+
+  const escenaFsm = new THREE.Scene();
+  const camFsm = { position: new THREE.Vector3(), up: new THREE.Vector3(), lookAt() {} };
+  let renders = 0;
+  const rendererFsm = { render() { renders += 1; } };
+  let pasosVehiculo = 0;
+  let actualizacionesEscenario = 0;
+  let actualizacionesColisiones = 0;
+  let actualizacionesInterfaz = 0;
+  const progresosCarga = [];
+
+  const escenarioStub = {
+    grupo: new THREE.Group(),
+    obstaculos: [],
+    obtenerInfoTerreno: () => ({ enCarretera: true, enPuente: false, centroX: 0 }),
+    obtenerEstadoClima: () => ({ vientoLateral: 0, tipoParticulas: 'ninguno' }),
+    obtenerPuestos: () => [],
+    obtenerTraficoVivo: () => [],
+    puestoEn: () => null,
+    actualizar: () => { actualizacionesEscenario += 1; }
+  };
+  const vehiculoStub = {
+    grupo: new THREE.Group(),
+    actualizar: () => { pasosVehiculo += 1; },
+    obtenerEstado: () => ({ x: 0, y: 0, z: -10, velocidad: 5, detenido: false, vehiculoId: 'la-chatita' }),
+    obtenerCaja: () => ({ minX: -1, maxX: 1, minZ: -11, maxZ: -9 }),
+    guardarPuntoSeguro: () => {},
+    actualizarCamara: () => {}
+  };
+  const colisionesStub = {
+    actualizar: () => { actualizacionesColisiones += 1; return false; },
+    estaDebugHitboxesActivo: () => false,
+    intersectan: () => false
+  };
+  const partidaStub = {
+    aplicarEscalaTiempo: dt => ({ dtEscalado: dt, enHitStop: false }),
+    actualizarPartida: () => {},
+    obtenerResumenPartida: () => ({ cajas: 5, entregas: 0, entregasNecesarias: 3, estado: 'jugando' }),
+    obtenerEstadoModoCarrera: () => ({ activo: false }),
+    esPuestoAtendido: () => false
+  };
+  const interfazStub = {
+    estaPausado: () => false,
+    estaEnCinematica: () => false,
+    estaCargando: () => false,
+    estaModoTrailerActivo: () => false,
+    ocultarMenuInicio: () => {},
+    actualizar: () => { actualizacionesInterfaz += 1; }
+  };
+
+  const estadoCarga = new EstadoPantallaCarga({
+    onProgreso: p => progresosCarga.push(p.porcentaje)
+  });
+  const estadoGameplay = new EstadoGameplay({
+    escenario: escenarioStub,
+    vehiculo: vehiculoStub,
+    colisiones: colisionesStub,
+    partida: partidaStub,
+    interfaz: interfazStub
+  });
+
+  const fsm = new GameStateMachine({ scene: escenaFsm, camera: camFsm, renderer: rendererFsm });
+  fsm.registrarEstados([
+    new EstadoMenuInicial(),
+    new EstadoIntroCinematica(),
+    estadoCarga,
+    estadoGameplay
+  ]);
+
+  await fsm.cambiarEstado(ESTADOS_JUEGO.INITIAL_MENU);
+  assert.equal(fsm.obtenerIdEstadoActual(), ESTADOS_JUEGO.INITIAL_MENU);
+  fsm.actualizar(1 / 60);
+  fsm.renderizar();
+  assert.equal(renders, 1);
+
+  await fsm.cambiarEstado(ESTADOS_JUEGO.INTRO_CINEMATIC);
+  assert.equal(fsm.obtenerIdEstadoActual(), ESTADOS_JUEGO.INTRO_CINEMATIC);
+  assert.equal(escenaFsm.children.some(c => c.name === 'fondo_menu_inicial_goldsrc'), false);
+
+  let bloqueadoDuranteCarga = false;
+  await fsm.transicionarConCarga(ESTADOS_JUEGO.GAMEPLAY, [
+    {
+      etiqueta: 'Paso 1',
+      ejecutar: async reportar => {
+        bloqueadoDuranteCarga = fsm.estaSimulacionBloqueada() && estadoCarga.estaBloqueandoSimulacion();
+        fsm.actualizar(1 / 30);
+        reportar(0.5, 'Mitad');
+        await Promise.resolve();
+        reportar(1, 'Completo');
+      }
+    }
+  ]);
+
+  assert.equal(bloqueadoDuranteCarga, true);
+  assert.equal(pasosVehiculo, 0);
+  assert.ok(progresosCarga.includes(50));
+  assert.ok(progresosCarga.includes(100));
+  assert.equal(fsm.obtenerIdEstadoActual(), ESTADOS_JUEGO.GAMEPLAY);
+  assert.equal(fsm.estaSimulacionBloqueada(), false);
+
+  fsm.actualizar(1 / 30);
+  fsm.renderizar();
+  assert.ok(pasosVehiculo >= 1);
+  assert.ok(actualizacionesEscenario >= 1);
+  assert.ok(actualizacionesColisiones >= 1);
+  assert.ok(actualizacionesInterfaz >= 1);
+
+  await fsm.destruir();
+
+  const html = readFileSync('index.html', 'utf8');
+  assert.ok(html.includes('./src/fsm.js'));
+  assert.ok(html.includes('./src/estados_juego.js'));
+  assert.ok(html.includes('./src/goldsrc.js'));
+  assert.ok(html.includes('GameStateMachine'));
+  assert.ok(html.includes('GoldSrcMaterialFactory.aplicarPoliticaEscena'));
+});
+
+test('bloque 2: mapas modulares JSON, tilesets 3D GoldSrc, colisiones OBB asincronas, triggers y cola LOADING_SCREEN', async () => {
+  const THREE = await import('three');
+  const { ESTADOS_JUEGO, GameStateMachine } = await import('../src/fsm.js');
+  const { EstadoPantallaCarga, EstadoGameplay } = await import('../src/estados_juego.js');
+  const {
+    TIPOS_MODULO_MAPA,
+    MAPAS_MODULARES_CATALOGO,
+    resolverMapaModularParaBioma,
+    validarEsquemaMapaModular,
+    CargadorMapasModulares
+  } = await import('../src/mapas_modulares.js');
+
+  assert.equal(Object.keys(MAPAS_MODULARES_CATALOGO).length, 2);
+  assert.equal(resolverMapaModularParaBioma('valle-del-condor'), 'paso_andino');
+  assert.equal(resolverMapaModularParaBioma('mina-de-potosi'), 'sector_minero');
+  assert.equal(resolverMapaModularParaBioma('sector_minero'), 'sector_minero');
+
+  const tiposEsperados = Object.values(TIPOS_MODULO_MAPA);
+  for (const idMapa of ['paso_andino', 'sector_minero']) {
+    const crudo = JSON.parse(readFileSync(`assets/maps/${idMapa}.json`, 'utf8'));
+    const validacion = validarEsquemaMapaModular(crudo);
+    assert.equal(validacion.valido, true, `${idMapa}.json invalido: ${validacion.errores.join(', ')}`);
+    const tiposEnMapa = new Set(crudo.nodos.map(n => n.tipo));
+    for (const tipo of tiposEsperados) {
+      assert.equal(tiposEnMapa.has(tipo), true, `${idMapa}.json no incluye modulo tipo ${tipo}`);
+    }
+    assert.ok(Array.isArray(crudo.triggers) && crudo.triggers.length >= 4);
+  }
+
+  const servidor = crearServidor();
+  await new Promise(resolve => servidor.listen(0, '127.0.0.1', resolve));
+  const { port } = servidor.address();
+  try {
+    for (const idMapa of ['paso_andino', 'sector_minero']) {
+      const res = await fetch(`http://127.0.0.1:${port}/assets/maps/${idMapa}.json`);
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('content-type') || '', /application\/json/);
+      const jsonHttp = await res.json();
+      assert.equal(jsonHttp.id, idMapa);
+    }
+  } finally {
+    await new Promise(resolve => servidor.close(resolve));
+  }
+
+  const escenaPaso = new THREE.Scene();
+  const eventosDisparados = [];
+  const cargador = new CargadorMapasModulares({
+    escena: escenaPaso,
+    alDispararTrigger: ev => eventosDisparados.push(ev)
+  });
+
+  const resumenPaso = await cargador.cargarMapaAsincrono('paso_andino');
+  assert.equal(resumenPaso.id, 'paso_andino');
+  assert.equal(resumenPaso.tema, 'andino');
+  assert.equal(resumenPaso.tiposPresentes.length, 5);
+  assert.ok(resumenPaso.cantidadColisionesOBB >= 10);
+  assert.ok(resumenPaso.cantidadTriggers >= 4);
+  assert.ok(resumenPaso.reporteGoldSrc.mallasProcesadas > 30);
+
+  const conteoMallasPorTipo = new Map();
+  for (const mod of cargador.obtenerModulos()) {
+    assert.equal(mod.grupo.userData.goldSrcProcesado, true);
+    let mallas = 0;
+    mod.grupo.traverse(nodo => {
+      if (nodo && nodo.isMesh) {
+        mallas += 1;
+        assert.equal(
+          Boolean(nodo.material.isMeshLambertMaterial || nodo.material.isMeshBasicMaterial),
+          true,
+          `Material no GoldSrc en ${mod.id}`
+        );
+        assert.equal(nodo.material.flatShading, true);
+        assert.equal(nodo.material.normalMap ?? null, null);
+        assert.equal(nodo.material.roughnessMap, undefined);
+        assert.equal(nodo.material.userData.goldSrcEstilizado, true);
+      }
+    });
+    assert.ok(mallas >= 4, `Modulo ${mod.id} tiene geometria insuficiente`);
+    conteoMallasPorTipo.set(mod.tipo, mallas);
+  }
+  assert.equal(conteoMallasPorTipo.size, 5);
+
+  const obbLibre = crearOBB(0, 0, -24, 2, 2, 4, 0);
+  const resLibre = await cargador.evaluarColisionesOBBAsincronas(obbLibre);
+  assert.equal(resLibre.colision, false);
+  assert.equal(resLibre.totalEvaluados, resumenPaso.cantidadColisionesOBB);
+
+  const obbChoqueMuro = crearOBB(-8.1, 0, -96, 2, 2, 4, 0);
+  const resChoque = await cargador.evaluarColisionesOBBAsincronas(obbChoqueMuro);
+  assert.equal(resChoque.colision, true);
+  assert.ok(resChoque.impactos.some(imp => imp.nodoId === 'paso_tunel_quebrada'));
+
+  let choquesModular = 0;
+  const colConModular = crearColisiones({
+    obtenerHitboxVehiculo: () => crearOBB(-8.1, 0, -96, 2, 2, 4, 0),
+    obtenerObstaculos: () => cargador.obtenerObstaculosCompatibles(),
+    avisarChoque: () => {
+      choquesModular += 1;
+    }
+  });
+  assert.equal(colConModular.actualizar(0.016), true);
+  assert.equal(choquesModular, 1);
+  colConModular.destruir();
+
+  const trgEntrada = cargador.evaluarTriggers({ x: 0, y: 0.5, z: -82, yaw: 0 }, 1.0);
+  assert.equal(trgEntrada.length, 1);
+  assert.equal(trgEntrada[0].id, 'trg_paso_tunel_entrada');
+  assert.equal(eventosDisparados.length, 1);
+
+  const trgRepetidoDentro = cargador.evaluarTriggers({ x: 0, y: 0.5, z: -82, yaw: 0 }, 1.5);
+  assert.equal(trgRepetidoDentro.length, 0);
+
+  cargador.evaluarTriggers({ x: 0, y: 0.5, z: -20, yaw: 0 }, 2.0);
+  const trgEnCooldown = cargador.evaluarTriggers({ x: 0, y: 0.5, z: -82, yaw: 0 }, 2.5);
+  assert.equal(trgEnCooldown.length, 0);
+
+  cargador.evaluarTriggers({ x: 0, y: 0.5, z: -20, yaw: 0 }, 4.5);
+  const trgPostCooldown = cargador.evaluarTriggers({ x: 0, y: 0.5, z: -82, yaw: 0 }, 5.0);
+  assert.equal(trgPostCooldown.length, 1);
+
+  const escenaFsm = new THREE.Scene();
+  const camFsm = { position: new THREE.Vector3(), up: new THREE.Vector3(), lookAt() {} };
+  const rendererFsm = { render() {} };
+  const cargadorFsm = new CargadorMapasModulares({ escena: escenaFsm });
+  const triggersFsm = [];
+  cargadorFsm.suscribirTrigger(ev => triggersFsm.push(ev));
+
+  let pasosSimulacion = 0;
+  let bloqueadoEnCargaModular = false;
+  const progresosModular = [];
+
+  const estadoCarga = new EstadoPantallaCarga({
+    onProgreso: p => progresosModular.push(p.porcentaje)
+  });
+  const estadoGameplay = new EstadoGameplay({
+    mapasModulares: cargadorFsm,
+    escenario: {
+      grupo: new THREE.Group(),
+      obstaculos: [],
+      obtenerInfoTerreno: () => ({ enCarretera: true, enPuente: false, centroX: 0 }),
+      obtenerEstadoClima: () => ({ vientoLateral: 0, tipoParticulas: 'ninguno' }),
+      obtenerPuestos: () => [],
+      obtenerTraficoVivo: () => [],
+      puestoEn: () => null,
+      actualizar: () => {}
+    },
+    vehiculo: {
+      grupo: new THREE.Group(),
+      actualizar: () => { pasosSimulacion += 1; },
+      obtenerEstado: () => ({ x: 0, y: 0.5, z: -56, velocidad: 6, detenido: false, vehiculoId: 'la-chatita' }),
+      obtenerCaja: () => crearCajaAABB(0, -56, 2, 4, 2),
+      guardarPuntoSeguro: () => {},
+      actualizarCamara: () => {}
+    },
+    colisiones: {
+      actualizar: () => false,
+      estaDebugHitboxesActivo: () => false,
+      intersectan: () => false
+    },
+    partida: {
+      aplicarEscalaTiempo: dt => ({ dtEscalado: dt, enHitStop: false }),
+      actualizarPartida: () => {},
+      obtenerResumenPartida: () => ({ cajas: 5, entregas: 0, entregasNecesarias: 3, estado: 'jugando' }),
+      obtenerEstadoModoCarrera: () => ({ activo: false }),
+      esPuestoAtendido: () => false
+    },
+    interfaz: {
+      estaPausado: () => false,
+      estaEnCinematica: () => false,
+      estaCargando: () => false,
+      estaModoTrailerActivo: () => false,
+      ocultarMenuInicio: () => {},
+      actualizar: () => {}
+    }
+  });
+
+  const fsm = new GameStateMachine({
+    scene: escenaFsm,
+    camera: camFsm,
+    renderer: rendererFsm,
+    datosCompartidos: { mapasModulares: cargadorFsm }
+  });
+  fsm.registrarEstados([estadoCarga, estadoGameplay]);
+
+  const tareasSectorMinero = cargadorFsm.crearTareasCargaModular('sector_minero', { escena: escenaFsm });
+  assert.equal(tareasSectorMinero.length, 3);
+  const tareaOriginal = tareasSectorMinero[1].ejecutar;
+  tareasSectorMinero[1].ejecutar = async (reportar, ctx) => {
+    bloqueadoEnCargaModular = fsm.estaSimulacionBloqueada() && estadoCarga.estaBloqueandoSimulacion();
+    fsm.actualizar(1 / 30);
+    return tareaOriginal(reportar, ctx);
+  };
+
+  await fsm.transicionarConCarga(ESTADOS_JUEGO.GAMEPLAY, tareasSectorMinero);
+  assert.equal(bloqueadoEnCargaModular, true);
+  assert.equal(pasosSimulacion, 0);
+  assert.ok(progresosModular.includes(100));
+  assert.equal(fsm.obtenerIdEstadoActual(), ESTADOS_JUEGO.GAMEPLAY);
+  assert.equal(cargadorFsm.obtenerResumenMapa().id, 'sector_minero');
+  assert.equal(cargadorFsm.obtenerResumenMapa().tiposPresentes.length, 5);
+  assert.equal(escenaFsm.children.includes(cargadorFsm.grupoRaiz), true);
+
+  fsm.actualizar(1 / 30);
+  assert.ok(pasosSimulacion >= 1);
+  assert.ok(triggersFsm.some(t => t.id === 'trg_minero_socavon_entrada'));
+
+  cargador.destruir();
+  assert.equal(cargador.grupoRaiz.children.length, 0);
+  cargadorFsm.destruir();
+  await fsm.destruir();
+
+  const html = readFileSync('index.html', 'utf8');
+  assert.ok(html.includes('./src/mapas_modulares.js'));
+  assert.ok(html.includes('CargadorMapasModulares'));
+  assert.ok(html.includes('crearTareasCargaModular'));
+});
+
+test('bloque 3: animacion_rig (GltfModelNormalizer, SkeletonRigController, PivotSocketRegistry) integrado en vehiculo y escenario', async () => {
+  const THREE = await import('three');
+  const {
+    NOMBRES_HUESOS_REPARTIDOR,
+    ESTADOS_ANIMACION_RIG,
+    SOCKETS_ESTANDAR_REPARTIDOR,
+    PERFILES_RIG_VEHICULO,
+    GltfModelNormalizer,
+    SkeletonRigController,
+    PivotSocketRegistry,
+    crearRigRepartidorProcedural
+  } = await import('../src/animacion_rig.js');
+  const vehMod = await import('../src/vehiculo.js');
+  const escMod = await import('../src/escenario.js');
+
+  assert.ok(Object.keys(SOCKETS_ESTANDAR_REPARTIDOR).includes('sombrero'));
+  assert.ok(Object.keys(SOCKETS_ESTANDAR_REPARTIDOR).includes('carga'));
+  assert.ok(Object.keys(SOCKETS_ESTANDAR_REPARTIDOR).includes('accesorio_espalda'));
+  assert.ok(Object.keys(SOCKETS_ESTANDAR_REPARTIDOR).includes('brazo_izquierdo'));
+  assert.ok(Object.keys(SOCKETS_ESTANDAR_REPARTIDOR).includes('pierna_derecha'));
+  assert.equal(Object.keys(PERFILES_RIG_VEHICULO).length, 4);
+
+  const texGltf = new THREE.CanvasTexture();
+  const matPbrGltf = new THREE.MeshStandardMaterial({
+    color: 0xcc4422,
+    map: texGltf,
+    normalMap: new THREE.CanvasTexture(),
+    roughnessMap: new THREE.CanvasTexture()
+  });
+  const gltfSceneMock = new THREE.Group();
+  gltfSceneMock.name = 'repartidor_glb';
+  gltfSceneMock.position.set(12, 5, -7);
+  gltfSceneMock.scale.set(2, 2, 2);
+
+  const boneRaiz = new THREE.Bone();
+  boneRaiz.name = 'Root';
+  const boneTorso = new THREE.Bone();
+  boneTorso.name = 'Spine';
+  const boneCabeza = new THREE.Bone();
+  boneCabeza.name = 'Head';
+  boneCabeza.position.set(0, 0.5, 0);
+  boneRaiz.add(boneTorso);
+  boneTorso.add(boneCabeza);
+
+  const skinnedGeo = new THREE.CylinderGeometry(0.2, 0.25, 1.0);
+  const skinnedMock = new THREE.SkinnedMesh(skinnedGeo, matPbrGltf);
+  skinnedMock.add(boneRaiz);
+  const skelMock = new THREE.Skeleton([boneRaiz, boneTorso, boneCabeza]);
+  skinnedMock.bind(skelMock);
+  gltfSceneMock.add(skinnedMock);
+
+  const staticProp = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshStandardMaterial({ color: 0x336699 }));
+  staticProp.scale.set(0, 1.5, 1.5);
+  gltfSceneMock.add(staticProp);
+
+  const loaderMock = {
+    async loadAsync(url) {
+      if (url.includes('inexistente')) {
+        throw new Error('404-no-encontrado');
+      }
+      return {
+        scene: gltfSceneMock,
+        animations: [{ name: 'ConducirClip', duration: 1.5 }]
+      };
+    }
+  };
+
+  const normalizador = new GltfModelNormalizer({ loader: loaderMock });
+  const resGltf = await normalizador.cargarModelo('./assets/models/repartidor.glb', {
+    alturaObjetivo: 1.8,
+    hornearMatricesEstaticas: true
+  });
+  assert.equal(resGltf.ok, true);
+  assert.equal(resGltf.esFallback, false);
+  assert.equal(resGltf.skinnedMeshes.length, 1);
+  assert.equal(resGltf.huesos.length, 3);
+  assert.equal(resGltf.reporteGoldSrc.mallasProcesadas, 2);
+  assert.equal(resGltf.reporteGoldSrc.materialesConvertidos, 2);
+  assert.equal(skinnedMock.material.isMeshLambertMaterial, true);
+  assert.equal(skinnedMock.material.flatShading, true);
+  assert.equal(skinnedMock.material.normalMap, null);
+  assert.equal(skinnedMock.material.roughnessMap, undefined);
+  assert.equal(texGltf.minFilter, THREE.NearestFilter);
+  assert.equal(texGltf.magFilter, THREE.NearestFilter);
+  assert.equal(texGltf.generateMipmaps, false);
+  assert.equal(staticProp.scale.x, 1);
+  assert.ok(resGltf.metricasNormalizacion.matricesNormalizadas > 0);
+  assert.equal(resGltf.raiz.userData.normalizadoRig, true);
+
+  const ctrlGltf = new SkeletonRigController({
+    raiz: resGltf.raiz,
+    huesos: resGltf.huesos,
+    skinnedMeshes: resGltf.skinnedMeshes,
+    esqueletos: resGltf.esqueletos,
+    animaciones: resGltf.animaciones
+  });
+  assert.equal(ctrlGltf.obtenerHueso(NOMBRES_HUESOS_REPARTIDOR.CABEZA), boneCabeza);
+  assert.equal(ctrlGltf.obtenerHueso(NOMBRES_HUESOS_REPARTIDOR.TORSO), boneTorso);
+  assert.equal(ctrlGltf.reproducirClip('ConducirClip'), true);
+  ctrlGltf.actualizarConduccion(0.05, { anguloDireccion: 0.4, rollSuspension: 0.15, pitchSuspension: -0.1, velocidad: 14 });
+  assert.ok(Math.abs(boneCabeza.rotation.z) > 0.05);
+  assert.ok(skelMock.updatedCount >= 1);
+  ctrlGltf.destruir();
+
+  const resFallback = await normalizador.cargarModelo('./assets/models/inexistente.glb', {
+    fallbackBuilder: () => crearRigRepartidorProcedural({ modo: 'peaton' }).raiz
+  });
+  assert.equal(resFallback.ok, true);
+  assert.equal(resFallback.esFallback, true);
+  assert.equal(resFallback.origen, 'fallback-procedural');
+
+  const rigProc = crearRigRepartidorProcedural({ modo: 'conduccion' });
+  assert.ok(rigProc.skinnedMesh && rigProc.skinnedMesh.isSkinnedMesh);
+  assert.ok(rigProc.huesos.length >= 13);
+  assert.equal(rigProc.sockets.tieneSocket('sombrero'), true);
+  assert.equal(rigProc.sockets.tieneSocket('accesorio_espalda'), true);
+  assert.equal(rigProc.sockets.tieneSocket('mano_derecha'), true);
+  assert.equal(rigProc.sockets.tieneSocket('carga'), true);
+
+  const sombreroPrueba = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+  sombreroPrueba.position.set(0, -0.5, 0);
+  const resAcoploSombrero = rigProc.sockets.acoplarObjeto('sombrero', sombreroPrueba, { preservarTransformacion: true });
+  assert.equal(resAcoploSombrero.ok, true);
+  assert.equal(resAcoploSombrero.corregido, true);
+  assert.equal(sombreroPrueba.material.isMeshLambertMaterial, true);
+  assert.equal(sombreroPrueba.material.flatShading, true);
+
+  const mochilaPrueba = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.15), new THREE.MeshStandardMaterial({ color: 0x22c55e }));
+  const resAcoploAcc = rigProc.sockets.acoplarObjeto('accesorio_espalda', mochilaPrueba, { offset: { x: 0, y: 0, z: -0.2 } });
+  assert.equal(resAcoploAcc.ok, true);
+  assert.equal(resAcoploAcc.corregido, true);
+
+  const validacionSockets = rigProc.sockets.validarAntiClipping();
+  assert.equal(validacionSockets.sinClipping, true);
+  assert.ok(validacionSockets.verificados >= 10);
+  rigProc.destruir();
+
+  const escenaTest = new THREE.Scene();
+  const veh = vehMod.crearVehiculo(escenaTest, { registrarComoPrincipal: false });
+  const rigVeh = veh.obtenerRigRepartidor();
+  const socketsVeh = veh.obtenerPivotSockets();
+  assert.ok(rigVeh instanceof SkeletonRigController);
+  assert.ok(socketsVeh instanceof PivotSocketRegistry);
+  assert.equal(socketsVeh.tieneSocket('sombrero'), true);
+  assert.equal(socketsVeh.tieneSocket('carga_0'), true);
+  assert.equal(socketsVeh.tieneSocket('mano_izquierda'), true);
+  veh.actualizar(0.05, { acelerar: 1, girar: 0.7 });
+  assert.ok(Math.abs(rigVeh.obtenerResumen().rotacionCabeza.y) > 0.01);
+  veh.establecerSombrero('chullo-andino');
+  veh.cambiarVehiculo('el-titan');
+  assert.equal(socketsVeh.validarAntiClipping().sinClipping, true);
+  const resGltfFallbackVeh = await veh.cargarModeloRepartidorGLTF('./assets/models/inexistente.glb', { loader: loaderMock });
+  assert.equal(resGltfFallbackVeh.usandoFallbackProcedural, true);
+  const resGltfOkVeh = await veh.cargarModeloRepartidorGLTF('./assets/models/repartidor.glb', { loader: loaderMock });
+  assert.equal(resGltfOkVeh.ok, true);
+  assert.equal(resGltfOkVeh.usandoFallbackProcedural, false);
+  assert.equal(socketsVeh.validarAntiClipping().sinClipping, true);
+  veh.destruir();
+
+  const esc = escMod.crearEscenario(escenaTest, 'pueblo-en-fiesta');
+  const rigsFiesta = esc.obtenerRigsActivos();
+  assert.ok(rigsFiesta.length >= 5);
+  assert.ok(rigsFiesta[0].rig instanceof SkeletonRigController);
+  assert.equal(rigsFiesta[0].sockets.tieneSocket('sombrero'), true);
+  assert.equal(rigsFiesta[0].sockets.validarAntiClipping().sinClipping, true);
+  esc.actualizar(0.1, 1.2, { x: 0, y: 0, z: -42 });
+  assert.equal(rigsFiesta[0].rig.obtenerResumen().estadoActual, ESTADOS_ANIMACION_RIG.BAILANDO);
+
+  esc.iniciarCinematicaIntro();
+  const rigsCine = esc.obtenerRigsActivos();
+  assert.equal(rigsCine.length, 1);
+  assert.equal(rigsCine[0].id, 'repartidor-intro');
+  const camMock = { position: new THREE.Vector3(), lookAt() {} };
+  for (let i = 0; i < 160; i++) {
+    esc.actualizarCinematicaIntro(camMock, 0.1);
+  }
+  assert.equal(rigsCine[0].sockets.validarAntiClipping().sinClipping, true);
+
+  const actorFallback = await esc.cargarModeloActorGLTF('./assets/models/inexistente.glb', { loader: loaderMock });
+  assert.equal(actorFallback.ok, true);
+  assert.equal(actorFallback.esFallback, true);
+  assert.ok(actorFallback.controlador instanceof SkeletonRigController);
+  actorFallback.controlador.destruir();
+  esc.destruir();
+});
+
+test('bloque 4: rescate fisicas y mecanicas (slip angle, frenos termicos + motor, soroche >4000m, quimica, eventos andinos, radio y chicha)', async () => {
+  const THREE = await import('three');
+  const {
+    calcularDerrapeSlipAngle,
+    ThermalBrakeSystem,
+    AltitudeHypoxia,
+    ETAPAS_FRENO_MOTOR,
+    calcularAltitudBioma
+  } = await import('../src/fisica_andina.js');
+  const {
+    crearBusEventosAndinos,
+    CargoChemistry,
+    crearBahiaCargaDesdeTipo,
+    DynamicEventsEngine,
+    TIPOS_EVENTO_ANDINO,
+    CADENA_ALIMENTICIA,
+    FUEGO_FIESTA,
+    HUMEDAD_FATAL
+  } = await import('../src/quimica_eventos.js');
+  const {
+    RadioCumbreAM,
+    ParanormalRadio,
+    TuneoChichaVisuals,
+    PARANORMAL_EVENTS,
+    CHICHA_BUMPER_PHRASES,
+    SANTITOS_RPG_CATALOG,
+    FRANKENSTEIN_MODS
+  } = await import('../src/radio_chicha.js');
+  const vehMod = await import('../src/vehiculo.js');
+
+  const resSlip = calcularDerrapeSlipAngle({
+    dt: 0.05,
+    velocidad: 16,
+    velocidadLateral: -2.2,
+    velocidadAngular: 2.1,
+    girar: 1,
+    friccion: 0.42,
+    frenoMano: true,
+    inerciaLateral: 1.15
+  });
+  assert.equal(resSlip.derrapando, true);
+  assert.ok(Math.abs(resSlip.slipAngleDeg) > 5);
+  assert.ok(resSlip.intensidadDerrape > 0.2);
+
+  const frenosSys = new ThermalBrakeSystem();
+  const frenosEst = frenosSys.createState({ classId: 'el-titan' });
+  for (let i = 0; i < 240; i += 1) {
+    frenosSys.step(
+      frenosEst,
+      { brake: 1, throttle: 0, gear: 3, engineBrakeStage: ETAPAS_FRENO_MOTOR.OFF },
+      { classId: 'el-titan', speedMs: 22, massKg: 6200, altitudeMeters: 4400, slopeRad: -0.14, tick: i },
+      0.1
+    );
+  }
+  assert.ok(frenosEst.temperatureC > 450);
+  assert.ok(frenosEst.fadeFactor > 0.15);
+  assert.ok(frenosEst.smokeIntensity > 0.3);
+
+  const resShock = frenosSys.step(
+    frenosEst,
+    { brake: 0.5, throttle: 0, gear: 2, engineBrakeStage: ETAPAS_FRENO_MOTOR.HIGH },
+    { classId: 'el-titan', speedMs: 16, massKg: 6200, altitudeMeters: 4400, slopeRad: -0.12, wetness: 0.9, waterImmersion: 0.8 },
+    0.1
+  );
+  assert.equal(resShock.engineBrakeActive, true);
+  assert.ok(resShock.engineBrakeForceN > 1000);
+  if (frenosEst.temperatureC >= 510) {
+    assert.equal(resShock.thermalShockTriggered, true);
+    assert.ok(frenosEst.warpedFactor > 0);
+  }
+  frenosSys.coolDownAndBleed(frenosEst);
+  assert.equal(frenosEst.failed, false);
+  assert.ok(frenosEst.temperatureC <= 60);
+
+  const sorocheSys = new AltitudeHypoxia();
+  const estBajo = sorocheSys.createState({ nitroInstalled: true, nitroTank: 100 });
+  const resBajo = sorocheSys.step(estBajo, { throttle: 1, nitro: false }, { classId: 'la-chatita', altitudeMeters: 500, rpm: 3200 }, 0.1);
+  assert.equal(resBajo.sorocheActive, false);
+  assert.ok(resBajo.powerMultiplier > 0.92);
+
+  const estAlto = sorocheSys.createState({ nitroInstalled: true, nitroTank: 100 });
+  const resAlto = sorocheSys.step(estAlto, { throttle: 1, nitro: false }, { classId: 'la-chatita', altitudeMeters: 4850, rpm: 3200 }, 0.1);
+  assert.equal(resAlto.sorocheActive, true);
+  assert.ok(resAlto.powerMultiplier < resBajo.powerMultiplier - 0.25);
+  assert.equal(resAlto.band.id, 'janca_ticlio');
+  const resAltoNitro = sorocheSys.step(estAlto, { throttle: 1, nitro: true }, { classId: 'la-chatita', altitudeMeters: 4850, rpm: 3200 }, 0.1);
+  assert.equal(resAltoNitro.nitroActive, true);
+  assert.ok(resAltoNitro.powerMultiplier > resAlto.powerMultiplier + 0.3);
+
+  assert.ok(calcularAltitudBioma('nevado-huascaran', 0, -100) > 4600);
+  assert.ok(calcularAltitudBioma('dunas-costeras', 0, 0) < 500);
+
+  const bus = crearBusEventosAndinos();
+  const quim = new CargoChemistry({ eventBus: bus });
+  const estQuim = quim.createState();
+  const bahiaMixta = crearBahiaCargaDesdeTipo('estandar', {
+    items: [
+      'perro_chacra',
+      'gallinas_jaula',
+      'saco_maiz',
+      'olla_pachamanca',
+      'caja_cohetes',
+      'balon_gas_glp',
+      'saco_cemento'
+    ],
+    tarpEquipped: false
+  });
+  const reaccionesVistas = new Set();
+  let impulsoDetectado = false;
+  for (let i = 0; i < 40; i += 1) {
+    const rep = quim.step(
+      estQuim,
+      bahiaMixta,
+      { impactG: i === 25 ? 4.0 : 0.8, brakeSparkIntensity: 0.9, rainIntensity: 0.95, sloshWaterLiters: 1.5, tick: i },
+      0.15
+    );
+    for (const r of rep.reactionsTriggered) reaccionesVistas.add(r);
+    if (Math.abs(rep.netImpulseN.fz) > 1000) impulsoDetectado = true;
+  }
+  assert.equal(reaccionesVistas.has(CADENA_ALIMENTICIA), true);
+  assert.equal(reaccionesVistas.has(FUEGO_FIESTA), true);
+  assert.equal(reaccionesVistas.has(HUMEDAD_FATAL), true);
+  assert.equal(reaccionesVistas.has('gas_missile'), true);
+  assert.equal(impulsoDetectado, true);
+  assert.ok(estQuim.chickensInCabin >= 3);
+  assert.ok(estQuim.cabinVisionPenalty > 0.4);
+  assert.ok(estQuim.petrifiedCount >= 1);
+
+  const radio = new RadioCumbreAM({ eventBus: bus });
+  const eventos = new DynamicEventsEngine({ eventBus: bus });
+  const resHuaico = eventos.triggerEvent(TIPOS_EVENTO_ANDINO.HUAICO, { biomeId: 'ceja-de-selva', intensity: 0.8 }, 10);
+  assert.equal(resHuaico.ok, true);
+  assert.ok(resHuaico.event.effects.frictionMultiplier < 0.7);
+  const repRadio = radio.step(0.1, { biomeId: 'ceja-de-selva', altitudeMeters: 1650, rainIntensity: 0.4, inTunnel: false, timeOfDayHours: 14, tick: 11 });
+  assert.equal(repRadio.speaking, true);
+  assert.ok(repRadio.currentBroadcast.text.toLowerCase().includes('huaico'));
+  const repTunel = radio.computeReception({ inTunnel: true, altitudeMeters: 4300, stormIntensity: 0.8, timeOfDayHours: 14 });
+  assert.ok(repTunel.signalQuality < 0.25);
+  radio.dispose();
+
+  const para = new ParanormalRadio({ eventBus: bus });
+  const telDia = para.step(0.1, { timeOfDayHours: 14, radioFrequencyKhz: 1313, altitudeMeters: 4400 });
+  assert.equal(telDia.inWindow, false);
+  assert.equal(telDia.active, false);
+  const telMadrugada = para.step(0.1, { timeOfDayHours: 2, radioFrequencyKhz: 1313, altitudeMeters: 4400, fogDensity: 0.7, nearAnimita: true });
+  assert.equal(telMadrugada.inWindow, true);
+  assert.equal(telMadrugada.active, true);
+  assert.ok(para.triggerEncounter(PARANORMAL_EVENTS.PASAJERA_FANTASMA, { intensity: 0.7 }, 20).ok);
+  const resPasajera = para.respondToPasajera('respectful_drop', { karma: 10 }, 21);
+  assert.equal(resPasajera.outcome, 'blessing_of_the_road');
+  assert.ok(para.triggerEncounter(PARANORMAL_EVENTS.IRA_DE_LOS_APUS, { intensity: 0.8 }, 22).ok);
+  const resChalla = para.offerChalla({ hasCocaLeaves: true }, 23);
+  assert.equal(resChalla.outcome, 'apus_appeased');
+
+  const tuneo = new TuneoChichaVisuals();
+  assert.ok(CHICHA_BUMPER_PHRASES.length >= 6);
+  assert.ok(SANTITOS_RPG_CATALOG.ekeko.tipMultiplier > 1.1);
+  assert.ok(FRANKENSTEIN_MODS.bus_engine_swap.powerFactor > 1.3);
+  tuneo.applyChichaPreset({ phrase: CHICHA_BUMPER_PHRASES[2], santitoId: 'ekeko', frankensteinArmor: true });
+  tuneo.installFrankensteinMod('tractor_tires');
+  const perks = tuneo.getActivePerks();
+  assert.equal(perks.santito, 'Ekeko de la Abundancia');
+  assert.ok(perks.mudGripBonus >= 0.45);
+  assert.ok(perks.rockImpactMitigation >= 0.4);
+
+  const escenaTest = new THREE.Scene();
+  const veh = vehMod.crearVehiculo(escenaTest, { registrarComoPrincipal: false });
+  veh.configurarTuneoChicha({ phrase: 'NO CORRO, VUELO BAJITO', santitoId: 'senor_muruhuay', neonColor: 0x00ffff });
+  const grupoChicha = veh.carroceriaGrupo.getObjectByName('tuneo_chicha_goldsrc');
+  assert.ok(grupoChicha);
+  let mallasChicha = 0;
+  grupoChicha.traverse((n) => {
+    if (n && n.isMesh) {
+      mallasChicha += 1;
+      assert.equal(Boolean(n.material.isMeshBasicMaterial || n.material.isMeshLambertMaterial), true);
+      assert.equal(n.material.normalMap ?? null, null);
+      assert.equal(n.material.roughnessMap, undefined);
+    }
+  });
+  assert.ok(mallasChicha >= 3);
+
+  for (let i = 0; i < 35; i += 1) {
+    veh.actualizar(0.05, { acelerar: 1, girar: 0 }, { alturaY: 0, friccion: 1, enCarretera: true, altitudMsnm: 500 });
+  }
+  const velCosta = veh.obtenerVelocidad();
+  veh.reiniciar();
+  for (let i = 0; i < 35; i += 1) {
+    veh.actualizar(0.05, { acelerar: 1, girar: 0 }, { alturaY: 0, friccion: 1, enCarretera: true, altitudMsnm: 4900 });
+  }
+  const estSorocheVeh = veh.obtenerEstado();
+  assert.equal(estSorocheVeh.sorocheActivo, true);
+  assert.ok(estSorocheVeh.velocidad < velCosta, 'Soroche sobre 4000 msnm debe reducir potencia del vehiculo');
+
+  const estDerrapeVeh = veh.actualizar(0.05, { acelerar: 0, girar: 1, frenoMano: true }, { alturaY: 0, friccion: 0.4, enCarretera: true, altitudMsnm: 3200 });
+  assert.equal(estDerrapeVeh.derrapando, true);
+  assert.ok(Math.abs(estDerrapeVeh.slipAngleDeg) > 0);
+
+  veh.establecerEtapaFrenoMotor(ETAPAS_FRENO_MOTOR.HIGH);
+  const estMotorBrake = veh.actualizar(0.05, { acelerar: 0, girar: 0 }, { alturaY: 0, friccion: 1, enCarretera: true, pendienteRad: -0.15 });
+  assert.equal(estMotorBrake.frenoMotorEtapa, ETAPAS_FRENO_MOTOR.HIGH);
+  assert.ok(estMotorBrake.marchaRecomendada <= 3);
+
+  const storage = crearStorageMemoria();
+  reiniciarProgresoCarrera(storage);
+  reiniciarPartida('nevado-huascaran', { enMenu: false });
+  configurarBahiaQuimicaCarga({ tipoCarga: 'ultra-pesada', items: ['saco_cemento'], tarpEquipped: false });
+  const evSismo = dispararEventoAndino(TIPOS_EVENTO_ANDINO.SISMO, { intensity: 0.85, durationSec: 10 });
+  assert.equal(evSismo.ok, true);
+  assert.ok(obtenerEstadoEventosAndinos().activeEvent.type === TIPOS_EVENTO_ANDINO.SISMO);
+  assert.ok(obtenerEstadoEventosAndinos().effects.cameraShake > 0);
+
+  establecerHoraAndina(2);
+  assert.equal(sintonizarRadioAndina('frecuencia_misterio').ok, true);
+  actualizarPartida(0.2, {
+    velocidad: 12,
+    acelerando: true,
+    enCarretera: true,
+    altitudMsnm: 4700,
+    clima: { viento: 0.3, lluvia: 0.9 }
+  });
+  const radioPartida = obtenerEstadoRadioAndina();
+  assert.equal(radioPartida.paranormal.inWindow, true);
+  assert.equal(radioPartida.paranormal.active, true);
+  assert.equal(ofrecerChallaAndina({ hasCocaLeaves: true }).ok, true);
+  assert.equal(alternarRadioAndina(false), false);
+  assert.equal(alternarRadioAndina(true), true);
+  const resPasajeraPartida = responderPasajeraFantasma('respectful_drop');
+  if (radioPartida.paranormal.activeEvent && radioPartida.paranormal.activeEvent.type === PARANORMAL_EVENTS.PASAJERA_FANTASMA) {
+    assert.equal(resPasajeraPartida.ok, true);
+    assert.equal(resPasajeraPartida.outcome, 'blessing_of_the_road');
+  } else {
+    assert.equal(resPasajeraPartida.ok, false);
+  }
+
+  dispararEventoAndino(TIPOS_EVENTO_ANDINO.CRUCE_ALPACAS, { intensity: 0.6 });
+  assert.equal(obtenerEstadoEventosAndinos().activeEvent.type, TIPOS_EVENTO_ANDINO.CRUCE_ALPACAS);
+  registrarUsoBocina(1);
+  assert.equal(obtenerEstadoEventosAndinos().active, false);
+
+  configurarTuneoChichaPartida({ phrase: 'EL REY DEL ABISMO', santitoId: 'ekeko' });
+  assert.equal(instalarModFrankensteinPartida('bus_engine_swap').ok, true);
+  assert.equal(obtenerTuneoChichaPartida().phrase, 'EL REY DEL ABISMO');
+  const resumenAndino = obtenerResumenMecanicasAndinas();
+  assert.equal(resumenAndino.tuneoChicha.santitoId, 'ekeko');
+  assert.ok(obtenerEstadoQuimicaCarga().items.length >= 1);
+
+  veh.destruir();
+});
+
+test('bloque 5: pulido UI/UX GoldSrc (frenos termicos, altitud/soroche, eventos dinamicos, radio andina y desmontaje DOM FSM sin fugas)', async () => {
+  const THREE = await import('three');
+  const { ESTADOS_JUEGO, GameStateMachine } = await import('../src/fsm.js');
+  const {
+    EstadoMenuInicial,
+    EstadoIntroCinematica,
+    EstadoPantallaCarga,
+    EstadoGameplay
+  } = await import('../src/estados_juego.js');
+
+  const storage = crearStorageMemoria();
+  reiniciarProgresoCarrera(storage);
+  reiniciarPartida('nevado-huascaran', { enMenu: false });
+
+  const ui = crearInterfaz({ storage, montarInicialmente: false });
+  assert.equal(ui.obtenerEstadoUI().domGameplayMontado, false);
+  assert.equal(ui.obtenerEstadoUI().listenersActivos, 0);
+
+  ui.sincronizarEstadoFSM(ESTADOS_JUEGO.GAMEPLAY);
+  assert.equal(ui.obtenerEstadoUI().domGameplayMontado, true);
+  assert.equal(ui.obtenerEstadoUI().estadoFSM, ESTADOS_JUEGO.GAMEPLAY);
+
+  const resNormal = ui.actualizar({
+    resumen: { cajas: 5, entregas: 0, entregasNecesarias: 3, estado: 'jugando' },
+    vehiculo: {
+      velocidadKmh: 48,
+      detenido: false,
+      temperaturaFrenosC: 85,
+      fadeFrenos: 0,
+      frenosFallados: false,
+      frenoMotorEtapa: 0,
+      marchaRecomendada: 3,
+      altitudMsnm: 1200,
+      bandaAltitud: 'Yunga',
+      sorocheActivo: false,
+      factorPotenciaAltitud: 0.98
+    },
+    eventosAndinos: { active: false, activeEvent: null, effects: { frictionMultiplier: 1 } },
+    radioAndina: {
+      cumbreAM: { poweredOn: true, stationId: 'cumbre_am', stationName: 'Radio Cumbre AM', frequencyKhz: 890, signalQuality: 0.95, currentBroadcast: null },
+      paranormal: { inWindow: false, active: false, activeEvent: null }
+    },
+    esPuestoAtendido
+  });
+  assert.equal(resNormal.telemetriaAndina.frenos.nivelAlerta, 'normal');
+  assert.equal(resNormal.telemetriaAndina.altitud.sorocheActivo, false);
+  assert.equal(resNormal.telemetriaAndina.eventoDinamico.activo, false);
+  assert.equal(resNormal.telemetriaAndina.radioAndina.frecuenciaKhz, 890);
+
+  const resCritico = ui.actualizar({
+    resumen: { cajas: 4, entregas: 1, entregasNecesarias: 3, estado: 'jugando' },
+    vehiculo: {
+      velocidadKmh: 72,
+      detenido: false,
+      temperaturaFrenosC: 590,
+      fadeFrenos: 0.55,
+      frenosFallados: true,
+      frenoMotorEtapa: 3,
+      marchaRecomendada: 2,
+      altitudMsnm: 4850,
+      bandaAltitud: 'Janca / Ticlio',
+      sorocheActivo: true,
+      factorPotenciaAltitud: 0.62,
+      soroche: { misfireActive: true }
+    },
+    eventosAndinos: {
+      active: true,
+      activeEvent: { id: 'ev-huaico-1', type: 'huaico', remainingSec: 11.4, alertaTexto: 'Deslizamiento de lodo y piedras en la curva.' },
+      effects: { frictionMultiplier: 0.45 }
+    },
+    radioAndina: {
+      cumbreAM: {
+        poweredOn: true,
+        stationId: 'frecuencia_misterio',
+        stationName: 'Frecuencia Misterio',
+        frequencyKhz: 1313,
+        signalQuality: 0.72,
+        currentBroadcast: { text: 'Alerta de huaico en Ticlio' }
+      },
+      paranormal: {
+        inWindow: true,
+        active: true,
+        activeEvent: { type: 'pasajera_fantasma', label: 'La Pasajera Fantasma' }
+      }
+    },
+    esPuestoAtendido
+  });
+  assert.equal(resCritico.telemetriaAndina.frenos.nivelAlerta, 'falla');
+  assert.equal(resCritico.telemetriaAndina.frenos.engineBrakeStage, 3);
+  assert.equal(resCritico.telemetriaAndina.altitud.sorocheActivo, true);
+  assert.equal(resCritico.telemetriaAndina.altitud.altitudMsnm, 4850);
+  assert.equal(resCritico.telemetriaAndina.eventoDinamico.activo, true);
+  assert.equal(resCritico.telemetriaAndina.eventoDinamico.tipo, 'huaico');
+  assert.equal(resCritico.telemetriaAndina.radioAndina.paranormalActivo, true);
+  assert.ok(resCritico.telemetriaAndina.radioAndina.boletin.includes('1313 AM'));
+
+  const resTune = ui.sintonizarSiguienteRadioUI();
+  assert.equal(Boolean(resTune && resTune.ok), true);
+  assert.equal(ui.alternarRadioUI(), false);
+  assert.equal(ui.alternarRadioUI(), true);
+
+  let montajesGameplay = 0;
+  let desmontajesGameplay = 0;
+  const uiCiclo = {
+    montarDOMGameplay() {
+      montajesGameplay += 1;
+      return ui.montarDOMGameplay();
+    },
+    desmontarDOMGameplay() {
+      desmontajesGameplay += 1;
+      return ui.desmontarDOMGameplay();
+    },
+    ocultarMenuInicio() {},
+    estaPausado: () => false,
+    estaEnCinematica: () => false,
+    estaCargando: () => false,
+    estaModoTrailerActivo: () => false,
+    actualizar() {}
+  };
+
+  const escenaFsm = new THREE.Scene();
+  const camFsm = { position: new THREE.Vector3(), up: new THREE.Vector3(), lookAt() {} };
+  const rendererFsm = { render() {} };
+  const fsm = new GameStateMachine({ scene: escenaFsm, camera: camFsm, renderer: rendererFsm });
+  fsm.registrarEstados([
+    new EstadoMenuInicial(),
+    new EstadoIntroCinematica(),
+    new EstadoPantallaCarga(),
+    new EstadoGameplay({
+      escenario: {
+        grupo: new THREE.Group(),
+        obstaculos: [],
+        obtenerInfoTerreno: () => ({ enCarretera: true, enPuente: false, centroX: 0 }),
+        obtenerEstadoClima: () => ({ vientoLateral: 0, tipoParticulas: 'ninguno' }),
+        obtenerPuestos: () => [],
+        obtenerTraficoVivo: () => [],
+        puestoEn: () => null,
+        actualizar: () => {}
+      },
+      vehiculo: {
+        grupo: new THREE.Group(),
+        actualizar: () => {},
+        obtenerEstado: () => ({ x: 0, y: 0, z: 0, velocidad: 0, detenido: true, vehiculoId: 'la-chatita' }),
+        obtenerCaja: () => crearCajaAABB(0, 0, 2, 4, 2),
+        guardarPuntoSeguro: () => {},
+        actualizarCamara: () => {}
+      },
+      colisiones: { actualizar: () => false, estaDebugHitboxesActivo: () => false, intersectan: () => false },
+      partida: {
+        aplicarEscalaTiempo: dt => ({ dtEscalado: dt, enHitStop: false }),
+        actualizarPartida: () => {},
+        obtenerResumenPartida: () => ({ cajas: 5, entregas: 0, entregasNecesarias: 3, estado: 'jugando' }),
+        obtenerEstadoModoCarrera: () => ({ activo: false }),
+        esPuestoAtendido: () => false
+      },
+      interfaz: uiCiclo
+    })
+  ]);
+
+  ui.desmontarDOMGameplay();
+  await fsm.cambiarEstado(ESTADOS_JUEGO.INITIAL_MENU);
+  assert.equal(ui.obtenerEstadoUI().domGameplayMontado, false);
+  await fsm.cambiarEstado(ESTADOS_JUEGO.INTRO_CINEMATIC);
+  assert.equal(ui.obtenerEstadoUI().domGameplayMontado, false);
+  await fsm.transicionarConCarga(ESTADOS_JUEGO.GAMEPLAY, [
+    { etiqueta: 'Bloque 5', ejecutar: async reportar => { reportar(1, 'Listo'); } }
+  ]);
+  assert.equal(montajesGameplay, 1);
+  assert.equal(ui.obtenerEstadoUI().domGameplayMontado, true);
+
+  await fsm.cambiarEstado(ESTADOS_JUEGO.INITIAL_MENU);
+  assert.equal(desmontajesGameplay, 1);
+  assert.equal(ui.obtenerEstadoUI().domGameplayMontado, false);
+  assert.equal(ui.obtenerEstadoUI().listenersActivos, 0);
+
+  await fsm.cambiarEstado(ESTADOS_JUEGO.GAMEPLAY);
+  assert.equal(montajesGameplay, 2);
+  assert.equal(ui.obtenerEstadoUI().domGameplayMontado, true);
+
+  await fsm.destruir();
+  assert.equal(ui.obtenerEstadoUI().domGameplayMontado, false);
+  assert.equal(ui.obtenerEstadoUI().listenersActivos, 0);
+
+  const html = readFileSync('index.html', 'utf8');
+  const codigoInterfaz = readFileSync('src/interfaz.js', 'utf8');
+  assert.ok(html.includes('montarInicialmente: false'));
+  assert.ok(html.includes('sincronizarEstadoFSM'));
+  assert.ok(html.includes('alVolverMenuRanuras'));
+  assert.ok(codigoInterfaz.includes('hud-telemetria-frenos'));
+  assert.ok(codigoInterfaz.includes('hud-telemetria-altitud'));
+  assert.ok(codigoInterfaz.includes('hud-evento-dinamico'));
+  assert.ok(codigoInterfaz.includes('hud-radio-andina'));
+  assert.ok(codigoInterfaz.includes('desmontarDOMGameplay'));
+  assert.ok(codigoInterfaz.includes('montarDOMGameplay'));
+});
+
+test('bloque 6: auditoria integral GoldSrc (0 comentarios, 0 PBR residuales en src/server/index, flujo F9 y trailer_assembler.py)', async () => {
+  const todosSrc = readdirSync('src')
+    .filter(nombre => nombre.endsWith('.js'))
+    .sort()
+    .map(nombre => `src/${nombre}`);
+  const archivosAuditados = [...todosSrc, 'server.js', 'index.html'];
+  const patronMaterialPBR = /\b(MeshStandardMaterial|MeshPhysicalMaterial|MeshPhongMaterial)\b/;
+  const patronPropiedadPBR = /\b(normalMap|roughnessMap|metalnessMap|bumpMap|aoMap|displacementMap|clearcoat)\b|(?:\b(?:roughness|metalness)\s*:)/;
+
+  for (const ruta of archivosAuditados) {
+    const contenido = readFileSync(ruta, 'utf8');
+    assert.equal(patronMaterialPBR.test(contenido), false, `${ruta} conserva materiales PBR prohibidos`);
+    if (ruta !== 'src/goldsrc.js') {
+      assert.equal(patronPropiedadPBR.test(contenido), false, `${ruta} conserva mapas o parametros PBR prohibidos`);
+    }
+  }
+
+  const THREE = await import('three');
+  const escMod = await import('../src/escenario.js');
+  const vehMod = await import('../src/vehiculo.js');
+
+  const escenaAuditoria = new THREE.Scene();
+  const escenario = escMod.crearEscenario(escenaAuditoria);
+  const vehiculo = vehMod.crearVehiculo(escenaAuditoria, { registrarComoPrincipal: false });
+
+  let mallasAuditadas = 0;
+  escenaAuditoria.traverse((nodo) => {
+    if (!nodo || !nodo.material) {
+      return;
+    }
+    const lista = Array.isArray(nodo.material) ? nodo.material : [nodo.material];
+    for (const mat of lista) {
+      if (!mat || !mat.isMaterial) {
+        continue;
+      }
+      if (nodo.isMesh || nodo.isSkinnedMesh || nodo.isInstancedMesh) {
+        mallasAuditadas += 1;
+        assert.equal(
+          Boolean(mat.isMeshLambertMaterial || mat.isMeshBasicMaterial),
+          true,
+          `Material no GoldSrc detectado en ${nodo.name || 'malla'}: ${mat.type}`
+        );
+        if (mat.isMeshLambertMaterial) {
+          assert.equal(mat.flatShading, true, 'MeshLambertMaterial debe tener flatShading=true');
+        }
+        assert.equal(mat.normalMap ?? null, null, 'normalMap prohibido en estandar GoldSrc');
+        assert.equal(mat.roughnessMap, undefined, 'roughnessMap prohibido en estandar GoldSrc');
+      }
+      if (mat.map && mat.map.isTexture) {
+        assert.equal(mat.map.minFilter, THREE.NearestFilter);
+        assert.equal(mat.map.magFilter, THREE.NearestFilter);
+        assert.equal(mat.map.generateMipmaps, false);
+      }
+    }
+  });
+  assert.ok(mallasAuditadas >= 50, `Se esperaban al menos 50 mallas GoldSrc, halladas ${mallasAuditadas}`);
+  vehiculo.destruir();
+  escenario.destruir();
+
+  const camTrailer = crearControladorCamaraTrailer();
+  assert.equal(camTrailer.estaActivo(), false);
+  assert.equal(camTrailer.activar({ x: 4, y: 0, z: -15, yaw: 0.25 }), true);
+  const camMock = {
+    position: { x: 0, y: 5, z: 10 },
+    up: { set() {} },
+    lookAtCalls: 0,
+    lookAt() {
+      this.lookAtCalls += 1;
+    }
+  };
+  assert.equal(camTrailer.actualizar(camMock, { x: 4, y: 0, z: -15, yaw: 0.25 }, 0.05), true);
+  const posOrbita = { ...camMock.position };
+  assert.equal(camTrailer.procesarTecla('i', true), true);
+  assert.equal(camTrailer.procesarTecla('e', true), true);
+  camTrailer.procesarMovimientoRaton(30, -10);
+  camTrailer.procesarRueda(-120);
+  assert.equal(camTrailer.actualizar(camMock, { x: 4, y: 0, z: -15, yaw: 0.25 }, 0.08), true);
+  assert.ok(camMock.lookAtCalls >= 2);
+  assert.notDeepEqual(camMock.position, posOrbita);
+  assert.equal(camTrailer.procesarTecla('i', false), true);
+  assert.equal(camTrailer.desactivar(), false);
+
+  assert.equal(existsSync('docs/rescate_greenfield/trailer_assembler.py'), true);
+  assert.equal(existsSync('docs/GUIA_TRAILER_F9.md'), true);
+  const trailerCodigo = readFileSync('docs/rescate_greenfield/trailer_assembler.py', 'utf8');
+  assert.ok(trailerCodigo.includes('Path(__file__).resolve().parent.parent.parent'));
+  assert.ok(trailerCodigo.includes('trailer_steam_16x9.mp4'));
+  assert.ok(trailerCodigo.includes('trailer_redes_9x16.mp4'));
+  assert.ok(trailerCodigo.includes('--dry-run'));
+  assert.ok(trailerCodigo.includes('--check'));
+});
+
+test('bloque 8: integracion de los 14 modelos GLB Lote 3 con GoldSrc, sockets, ruedas independientes y fallbacks procedurales', async () => {
+  const THREE = await import('three');
+  const {
+    MODELOS_LOTE_3,
+    RUTAS_ASSETS_UI,
+    CatalogoAssetsRutaAndina
+  } = await import('../src/catalogo_assets.js');
+  const { GoldSrcMaterialFactory } = await import('../src/goldsrc.js');
+  const { EstadoMenuInicial, EstadoIntroCinematica } = await import('../src/estados_juego.js');
+  const { CargadorMapasModulares } = await import('../src/mapas_modulares.js');
+  const escMod = await import('../src/escenario.js');
+  const vehMod = await import('../src/vehiculo.js');
+
+  assert.equal(MODELOS_LOTE_3.length, 14);
+  for (const clave of MODELOS_LOTE_3) {
+    const rutaRel = RUTAS_ASSETS_UI.modelos3D[clave];
+    assert.ok(rutaRel && rutaRel.endsWith('.glb'), `Falta ruta GLB para ${clave}`);
+    assert.equal(existsSync(rutaRel.replace(/^\.\//, '')), true, `No existe en disco ${rutaRel}`);
+  }
+
+  function crearMatPBRMock(nombre, color = 0xcc7744) {
+    const tex = new THREE.CanvasTexture();
+    const mat = new THREE.MeshStandardMaterial({
+      color,
+      map: tex,
+      normalMap: new THREE.CanvasTexture(),
+      roughnessMap: new THREE.CanvasTexture()
+    });
+    mat.name = nombre;
+    return mat;
+  }
+
+  function crearEscenaVehiculoMock(id) {
+    const raiz = new THREE.Group();
+    raiz.name = id;
+    const chasis = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.2, 3.8), crearMatPBRMock('carroceria', 0xc4362a));
+    chasis.name = 'chasis';
+    raiz.add(chasis);
+    const acento = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.2, 3.6), crearMatPBRMock('acento', 0xe8a82c));
+    acento.name = 'acento_franja';
+    raiz.add(acento);
+    const coordsRuedas = [
+      ['rueda_fl', -0.94, 0.4, 1.24],
+      ['rueda_fr', 0.94, 0.4, 1.24],
+      ['rueda_rl', -0.94, 0.4, -1.2],
+      ['rueda_rr', 0.94, 0.4, -1.2]
+    ];
+    for (const [nombre, x, y, z] of coordsRuedas) {
+      const rueda = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.28, 10), crearMatPBRMock('neumatico', 0x222222));
+      rueda.name = nombre;
+      rueda.position.set(x, y, z);
+      raiz.add(rueda);
+    }
+    const sTolva = new THREE.Group();
+    sTolva.name = 'socket_carga_tolva';
+    sTolva.position.set(0, 0.8, -1.1);
+    const sSombrero = new THREE.Group();
+    sSombrero.name = 'socket_sombrero_cabina';
+    sSombrero.position.set(0, 1.95, 0.42);
+    const sParachoques = new THREE.Group();
+    sParachoques.name = 'socket_parachoques';
+    sParachoques.position.set(0, 0.52, 2.15);
+    raiz.add(sTolva, sSombrero, sParachoques);
+    return { scene: raiz, animations: [] };
+  }
+
+  function crearEscenaRepartidorMock() {
+    const raiz = new THREE.Group();
+    raiz.name = 'repartidor_root';
+    const root = new THREE.Bone();
+    root.name = 'root';
+    const pelvis = new THREE.Bone();
+    pelvis.name = 'pelvis';
+    pelvis.position.set(0, 0.82, 0);
+    const torso = new THREE.Bone();
+    torso.name = 'torso';
+    torso.position.set(0, 0.23, 0);
+    const head = new THREE.Bone();
+    head.name = 'head';
+    head.position.set(0, 0.43, 0);
+    const socketSombrero = new THREE.Group();
+    socketSombrero.name = 'socket_sombrero';
+    socketSombrero.position.set(0, 0.31, 0);
+    head.add(socketSombrero);
+    torso.add(head);
+    pelvis.add(torso);
+    root.add(pelvis);
+    const skinned = new THREE.SkinnedMesh(new THREE.CylinderGeometry(0.25, 0.3, 1.1), crearMatPBRMock('poncho_aguayo', 0xb91c1c));
+    skinned.name = 'repartidor_skinned';
+    skinned.add(root);
+    skinned.bind(new THREE.Skeleton([root, pelvis, torso, head]));
+    raiz.add(skinned);
+    return {
+      scene: raiz,
+      animations: [
+        { name: 'Idle', duration: 1.4 },
+        { name: 'Walk', duration: 0.9 }
+      ]
+    };
+  }
+
+  function crearEscenaLlamaMock() {
+    const raiz = new THREE.Group();
+    raiz.name = 'llama_root';
+    const root = new THREE.Bone();
+    root.name = 'root';
+    const body = new THREE.Bone();
+    body.name = 'body';
+    const neck = new THREE.Bone();
+    neck.name = 'neck';
+    const head = new THREE.Bone();
+    head.name = 'head';
+    neck.add(head);
+    body.add(neck);
+    root.add(body);
+    const skinned = new THREE.SkinnedMesh(new THREE.BoxGeometry(0.6, 1.4, 1.2), crearMatPBRMock('lana_crema', 0xfef3c7));
+    skinned.name = 'llama_skinned';
+    skinned.add(root);
+    skinned.bind(new THREE.Skeleton([root, body, neck, head]));
+    raiz.add(skinned);
+    return {
+      scene: raiz,
+      animations: [
+        { name: 'Idle', duration: 1.5 },
+        { name: 'Walk', duration: 1.0 }
+      ]
+    };
+  }
+
+  function crearEscenaObstaculosPackMock() {
+    const raiz = new THREE.Group();
+    raiz.name = 'obstaculos_pack';
+    const barril = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 1.04), crearMatPBRMock('barril_peligro', 0xdc2626));
+    barril.name = 'barril_explosivo';
+    barril.position.set(-2, 0, 0);
+    const caja = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.84, 0.84), crearMatPBRMock('caja_carga', 0xd39e5d));
+    caja.name = 'caja_carga';
+    caja.position.set(0, 0, 0);
+    const roca = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8), crearMatPBRMock('roca_andina', 0x78716c));
+    roca.name = 'roca_andina';
+    roca.position.set(2, 0, 0);
+    raiz.add(barril, caja, roca);
+    return { scene: raiz, animations: [] };
+  }
+
+  const rutasSolicitadas = new Set();
+  const gltfLoaderMock = {
+    load(ruta, onLoad, _onProgress, onError) {
+      rutasSolicitadas.add(ruta);
+      if (ruta.includes('repartidor.glb')) {
+        onLoad(crearEscenaRepartidorMock());
+        return;
+      }
+      if (ruta.includes('llama_andina.glb')) {
+        onLoad(crearEscenaLlamaMock());
+        return;
+      }
+      if (ruta.includes('obstaculos_pack.glb')) {
+        onLoad(crearEscenaObstaculosPackMock());
+        return;
+      }
+      for (const vid of ['la-chatita', 'el-toro', 'el-condor', 'el-titan']) {
+        if (ruta.includes(`${vid}.glb`)) {
+          onLoad(crearEscenaVehiculoMock(vid));
+          return;
+        }
+      }
+      if (ruta.includes('sombrero_andino.glb') || ruta.includes('cartel_se_busca.glb') || ruta.includes('animita_andina.glb') || /casa_nivel_[1-4]\.glb/.test(ruta)) {
+        const g = new THREE.Group();
+        g.name = ruta.split('/').pop().replace('.glb', '');
+        const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), crearMatPBRMock('mat_glb', 0x9c6b43));
+        g.add(m);
+        onLoad({ scene: g, animations: [] });
+        return;
+      }
+      if (typeof onError === 'function') {
+        onError(new Error(`Mock GLB no encontrado: ${ruta}`));
+      }
+    }
+  };
+
+  const catalogoMock = new CatalogoAssetsRutaAndina({
+    gltfLoader: gltfLoaderMock,
+    GoldSrcMaterialFactory
+  });
+
+  const subBarril = await catalogoMock.obtenerSubmodeloPackGLB('obstaculosPack', 'barril_explosivo');
+  const subCaja = await catalogoMock.obtenerSubmodeloPackGLB('obstaculosPack', 'caja_carga');
+  const subRoca = await catalogoMock.obtenerSubmodeloPackGLB('obstaculosPack', 'roca_andina');
+  assert.equal(subBarril.escena.position.x, 0);
+  assert.equal(subCaja.escena.position.x, 0);
+  assert.equal(subRoca.escena.position.x, 0);
+  assert.equal(subBarril.escena.material.isMeshLambertMaterial, true);
+  assert.equal(subBarril.escena.material.flatShading, true);
+  assert.equal(subBarril.escena.material.normalMap, null);
+  assert.equal(subBarril.escena.material.roughnessMap, undefined);
+  assert.equal(subBarril.escena.material.map.minFilter, THREE.NearestFilter);
+  assert.equal(subBarril.escena.material.map.magFilter, THREE.NearestFilter);
+  assert.equal(subBarril.escena.material.map.generateMipmaps, false);
+
+  const escenaMenu = new THREE.Scene();
+  const camMenu = { position: new THREE.Vector3(), up: new THREE.Vector3(), lookAt() {} };
+  const estadoMenu = new EstadoMenuInicial({ catalogoAssets: catalogoMock });
+  await estadoMenu.alEntrar({ scene: escenaMenu, camera: camMenu });
+  await estadoMenu._promesaCargaGLB;
+  assert.ok(estadoMenu._modelosGLB.casa);
+  assert.ok(estadoMenu._modelosGLB.llama);
+  assert.ok(estadoMenu._modelosGLB.animita);
+  assert.equal(estadoMenu._llamaMenu.rig.clipActivoNombre, 'Walk');
+  estadoMenu.actualizar(0.05, { scene: escenaMenu, camera: camMenu });
+  await estadoMenu.alSalir({ scene: escenaMenu });
+
+  const escenaIntro = new THREE.Scene();
+  const estadoIntro = new EstadoIntroCinematica({ catalogoAssets: catalogoMock });
+  await estadoIntro.alEntrar({ scene: escenaIntro, camera: camMenu, datosCompartidos: {} });
+  await estadoIntro._promesaCargaGLB;
+  assert.ok(estadoIntro._modelosGLB.casa);
+  assert.ok(estadoIntro._modelosGLB.cartel);
+  assert.ok(estadoIntro._modelosGLB.repartidor);
+  assert.ok(estadoIntro._modelosGLB.sombrero);
+  assert.ok(estadoIntro._modelosGLB.llama);
+  assert.ok(estadoIntro._modelosGLB.animita);
+  assert.ok(estadoIntro._modelosGLB.camioneta);
+  assert.equal(estadoIntro._socketsRepartidorGLB.tieneSocket('socket_sombrero'), true);
+  assert.equal(estadoIntro._rigRepartidorGLB.clipActivoNombre, 'Idle');
+  for (let i = 0; i < 160; i += 1) {
+    estadoIntro.actualizar(0.1, { scene: escenaIntro, camera: camMenu });
+  }
+  assert.equal(estadoIntro._rigRepartidorGLB.clipActivoNombre, 'Walk');
+  assert.equal(estadoIntro._sombreroGLB.visible, true);
+  await estadoIntro.alSalir({ scene: escenaIntro });
+
+  const escenaHub = new THREE.Scene();
+  const esc = escMod.crearEscenario(escenaHub, 'valle-del-condor', { catalogoAssets: catalogoMock });
+  await esc.esperarModelosGLB();
+  assert.ok(esc.obtenerEstadoModelosGLB().obstaculos > 0);
+  assert.ok(esc.obtenerEstadoModelosGLB().llamas > 0);
+
+  for (const nivel of [1, 2, 3, 4]) {
+    esc.cargarHubCasa(nivel, { esCinematica: nivel === 1 });
+    await esc.esperarModelosGLB();
+    const estGlbHub = esc.obtenerEstadoModelosGLB();
+    assert.equal(estGlbHub.hub.casa, `casaNivel${nivel}`);
+    assert.equal(estGlbHub.hub.animita, 'animitaAndina');
+    assert.equal(estGlbHub.hub.llama, 'llamaAndina');
+    if (nivel === 1) {
+      assert.equal(estGlbHub.hub.cartel, 'cartelSeBusca');
+      assert.equal(estGlbHub.hub.repartidor, 'repartidor');
+      assert.equal(estGlbHub.hub.sombrero, 'sombreroAndino');
+    }
+  }
+  esc.iniciarCinematicaIntro();
+  await esc.esperarModelosGLB();
+  for (let i = 0; i < 175; i += 1) {
+    esc.actualizarCinematicaIntro(camMenu, 0.1);
+  }
+  const rigsIntroEsc = esc.obtenerRigsActivos();
+  assert.equal(rigsIntroEsc.length, 1);
+  assert.equal(rigsIntroEsc[0].sockets.tieneSocket('socket_sombrero'), true);
+  assert.equal(rigsIntroEsc[0].sockets.validarAntiClipping().sinClipping, true);
+  esc.destruir();
+
+  const escenaVeh = new THREE.Scene();
+  const veh = vehMod.crearVehiculo(escenaVeh, {
+    registrarComoPrincipal: false,
+    catalogoAssets: catalogoMock
+  });
+  for (const vehId of ['la-chatita', 'el-toro', 'el-condor', 'el-titan']) {
+    veh.cambiarVehiculo(vehId);
+    const resVeh = await veh.esperarModeloVehiculoGLB();
+    assert.equal(resVeh.ok, true, `Fallo GLB vehiculo ${vehId}`);
+    assert.equal(resVeh.usandoFallbackProcedural, false);
+    assert.deepEqual(resVeh.ruedas, ['rueda_fl', 'rueda_fr', 'rueda_rl', 'rueda_rr']);
+    assert.equal(veh.obtenerPivotSockets().tieneSocket('socket_carga_tolva'), true);
+    assert.equal(veh.obtenerPivotSockets().tieneSocket('socket_sombrero_cabina'), true);
+    assert.equal(veh.obtenerPivotSockets().tieneSocket('socket_parachoques'), true);
+    veh.establecerMejoras({ 'parachoques-reforzado': 2 });
+    const estAntes = veh.obtenerEstadoModeloVehiculoGLB();
+    veh.actualizar(0.08, { acelerar: 1, girar: 0.8 });
+    const estDespues = veh.obtenerEstadoModeloVehiculoGLB();
+    assert.ok(estDespues.ruedas[0].rotX > estAntes.ruedas[0].rotX);
+    assert.ok(estDespues.ruedas[3].rotX > estAntes.ruedas[3].rotX);
+    assert.ok(Math.abs(estDespues.ruedas[0].steerY) > 0.05);
+    assert.equal(estDespues.ruedas[2].steerY, 0);
+  }
+  veh.destruir();
+
+  const catalogoFallo = new CatalogoAssetsRutaAndina({
+    gltfLoader: { load(_r, _ok, _p, onError) { onError(new Error('offline')); } },
+    GoldSrcMaterialFactory
+  });
+  const vehFallback = vehMod.crearVehiculo(escenaVeh, {
+    registrarComoPrincipal: false,
+    catalogoAssets: catalogoFallo
+  });
+  const resVehFallback = await vehFallback.esperarModeloVehiculoGLB();
+  assert.equal(resVehFallback.usandoFallbackProcedural, true);
+  assert.equal(vehFallback.obtenerEstadoModeloVehiculoGLB().activo, false);
+  vehFallback.destruir();
+
+  const escenaMod = new THREE.Scene();
+  const cargadorMod = new CargadorMapasModulares({
+    escena: escenaMod,
+    catalogoAssets: catalogoMock
+  });
+  const resumenMod = await cargadorMod.cargarMapaAsincrono('paso_andino');
+  assert.ok(resumenMod.obstaculosPackGLB.barril_explosivo >= 3);
+  assert.ok(resumenMod.obstaculosPackGLB.caja_carga >= 4);
+  assert.ok(resumenMod.obstaculosPackGLB.roca_andina >= 2);
+  cargadorMod.destruir();
+
+  for (const clave of MODELOS_LOTE_3) {
+    assert.equal(
+      rutasSolicitadas.has(RUTAS_ASSETS_UI.modelos3D[clave]),
+      true,
+      `El modelo Lote 3 ${clave} no fue cargado en el flujo de pruebas`
+    );
+  }
 });

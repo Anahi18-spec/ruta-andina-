@@ -18,6 +18,10 @@ import {
   obtenerEstadoSalaCarrera,
   cerrarSalaCarrera,
   reproducirRogerBeepWalkie,
+  reproducirSonidoNitro,
+  reproducirChirridoFrenos,
+  reproducirSilbatoTren,
+  reproducirWhooshTrailer,
   obtenerEstadoMusicaAdaptativa,
   comprarVehiculo as comprarVehiculoPartida,
   seleccionarVehiculo as seleccionarVehiculoPartida,
@@ -32,8 +36,14 @@ import {
   seleccionarMapa as seleccionarMapaPartida,
   reiniciarPartida as reiniciarPartidaModulo,
   alternarAudio as alternarAudioPartida,
-  obtenerEstadoAudio
+  obtenerEstadoAudio,
+  obtenerEstadoEventosAndinos,
+  obtenerEstadoRadioAndina,
+  sintonizarRadioAndina,
+  alternarRadioAndina,
+  obtenerResumenMecanicasAndinas
 } from './partida.js';
+import { RUTAS_ASSETS_UI, catalogoAssets } from './catalogo_assets.js';
 
 export const CLAVE_STORAGE_RECORDS = 'ruta-andina-records-v1';
 export const CLAVE_STORAGE_MAPA = 'ruta-andina-mapa-actual-v1';
@@ -207,8 +217,10 @@ const ETIQUETAS_CAMARA = Object.freeze({
 const CONTROLES_RAPIDOS = Object.freeze([
   Object.freeze({ teclas: ['W', 'A', 'S', 'D'], texto: 'Conducir' }),
   Object.freeze({ teclas: ['Espacio'], texto: 'Freno' }),
+  Object.freeze({ teclas: ['B'], texto: 'Freno motor' }),
   Object.freeze({ teclas: ['Shift'], texto: 'Turbo' }),
   Object.freeze({ teclas: ['E'], texto: 'Entregar' }),
+  Object.freeze({ teclas: ['T'], texto: 'Radio AM' }),
   Object.freeze({ teclas: ['C'], texto: 'Cámara' }),
   Object.freeze({ teclas: ['H'], texto: 'Bocina' }),
   Object.freeze({ teclas: ['F3'], texto: 'Hitboxes' }),
@@ -699,8 +711,19 @@ body[data-modo-trailer="true"] .ra-walkie-talkie,
 body[data-modo-trailer="true"] .ra-radar-circular,
 body[data-modo-trailer="true"] .ra-clasificacion-carrera,
 body[data-modo-trailer="true"] .ra-hud-jugador-2,
-body[data-modo-trailer="true"] .ra-popup-flotante-centro {
-  display: none;
+body[data-modo-trailer="true"] .ra-divisor-split,
+body[data-modo-trailer="true"] .ra-popup-flotante-centro,
+body[data-modo-trailer="true"] .ra-badge-slowmo,
+body[data-modo-trailer="true"] .ra-barra-hub,
+body[data-modo-trailer="true"] .ra-alerta-radar,
+body[data-modo-trailer="true"] .ra-flash-sirena,
+body[data-modo-trailer="true"] .ra-boleta-multa,
+body[data-modo-trailer="true"] .ra-logro-popup,
+body[data-modo-trailer="true"] .ra-overlay-cinematica {
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 .ra-cabecera-mision {
@@ -1453,10 +1476,11 @@ dialog::backdrop {
 
 body[data-modo-trailer="true"] .hud,
 body[data-modo-trailer="true"] .region-notificaciones,
-body[data-modo-trailer="true"] .ra-aviso-puntero {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
+body[data-modo-trailer="true"] .ra-aviso-puntero,
+body[data-modo-trailer="true"] > :not(canvas):not(script):not(style) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 .hud {
@@ -2199,6 +2223,696 @@ dialog.dialogo-modal#panel-inicio::backdrop {
   display: none;
 }
 
+.hud {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.tarjeta,
+.ra-walkie-talkie,
+.ra-clasificacion-carrera,
+.ra-hud-jugador-2,
+.ra-popup-flotante-centro,
+.ra-alerta-radar,
+.ra-boleta-multa,
+.ra-logro-popup,
+.ra-aviso-puntero,
+.ra-barra-hub-flotante,
+dialog.dialogo-modal,
+dialog.ra-dialogo-pausa,
+.ra-tarjeta-carga {
+  background: linear-gradient(180deg, rgba(31, 24, 19, 0.96) 0%, rgba(20, 15, 12, 0.96) 100%);
+  border: 2px solid #d97706;
+  border-radius: 2px;
+  backdrop-filter: none;
+  box-shadow: inset 1px 1px 0 rgba(254, 243, 199, 0.2), inset -2px -2px 0 rgba(0, 0, 0, 0.7), 0 8px 20px rgba(0, 0, 0, 0.65);
+  color: #fef3c7;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.tarjeta::before,
+.ra-radio-andina-deck::before,
+.ra-banner-evento-dinamico::before {
+  content: "";
+  display: block;
+  height: 3px;
+  margin: -0.75rem -1rem 0.55rem;
+  background: repeating-linear-gradient(90deg, #b91c1c 0 10px, #d97706 10px 20px, #15803d 20px 30px, #0369a1 30px 40px, #fbbf24 40px 50px);
+  pointer-events: none;
+}
+
+.tarjeta-brujula::before,
+.tarjeta.controles::before {
+  display: none;
+}
+
+.ra-columna-centro-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  align-items: stretch;
+  min-width: 0;
+  padding-top: 2.15rem;
+}
+
+.ra-banner-evento-dinamico {
+  pointer-events: auto;
+  padding: 0.45rem 0.7rem;
+  background: rgba(24, 18, 14, 0.94);
+  border: 2px solid #78350f;
+  border-radius: 2px;
+  box-shadow: inset 1px 1px 0 rgba(254, 243, 199, 0.14), inset -2px -2px 0 rgba(0, 0, 0, 0.65);
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  line-height: 1.3;
+  overflow: hidden;
+}
+
+.ra-banner-evento-dinamico::before {
+  margin: -0.45rem -0.7rem 0.35rem;
+  height: 2px;
+}
+
+.ra-banner-evento-dinamico[data-activo="true"] {
+  border-color: #ef4444;
+  background: linear-gradient(180deg, rgba(127, 29, 29, 0.94) 0%, rgba(69, 10, 10, 0.96) 100%);
+  color: #fef2f2;
+  animation: ra-pulso-alerta-goldsrc 0.9s steps(2, end) infinite;
+}
+
+.ra-banner-evento-dinamico[data-activo="true"][data-tipo="cruce_alpacas"],
+.ra-banner-evento-dinamico[data-activo="true"][data-tipo="quimica_carga"] {
+  border-color: #f59e0b;
+  background: linear-gradient(180deg, rgba(120, 53, 15, 0.95) 0%, rgba(69, 26, 3, 0.96) 100%);
+  color: #fef3c7;
+}
+
+.ra-evento-cabecera {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+.ra-evento-detalle {
+  margin: 0.18rem 0 0;
+  font-size: 0.7rem;
+  color: #fde68a;
+}
+
+.ra-banner-evento-dinamico[data-activo="false"] .ra-evento-detalle {
+  color: #94a3b8;
+}
+
+.ra-telemetria-andina-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.55rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(217, 119, 6, 0.4);
+}
+
+.ra-bloque-telemetria-andina {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  padding: 0.36rem 0.48rem;
+  background: rgba(15, 11, 9, 0.85);
+  border: 1px solid #78350f;
+  border-radius: 2px;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ra-bloque-telemetria-andina[data-alerta="caliente"] {
+  border-color: #f59e0b;
+  background: rgba(69, 26, 3, 0.72);
+}
+
+.ra-bloque-telemetria-andina[data-alerta="critico"],
+.ra-bloque-telemetria-andina[data-alerta="soroche"] {
+  border-color: #ef4444;
+  background: rgba(127, 29, 29, 0.72);
+}
+
+.ra-bloque-telemetria-andina[data-alerta="falla"] {
+  border-color: #fca5a5;
+  background: rgba(153, 27, 27, 0.92);
+  animation: ra-pulso-alerta-goldsrc 0.6s steps(2, end) infinite;
+}
+
+.ra-telemetria-fila {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ra-telemetria-fila strong {
+  color: #fef3c7;
+  font-size: 0.74rem;
+}
+
+.ra-chip-estado {
+  padding: 0.08rem 0.35rem;
+  border-radius: 2px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: #29201b;
+  color: #fde68a;
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.ra-bloque-telemetria-andina[data-alerta="critico"] .ra-chip-estado,
+.ra-bloque-telemetria-andina[data-alerta="falla"] .ra-chip-estado,
+.ra-bloque-telemetria-andina[data-alerta="soroche"] .ra-chip-estado {
+  background: #991b1b;
+  border-color: #fca5a5;
+  color: #fef2f2;
+}
+
+.ra-barra-retro-pista {
+  height: 0.42rem;
+  background: #0c0907;
+  border: 1px solid #574131;
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.ra-barra-retro-relleno {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #22c55e 0%, #f59e0b 65%, #ef4444 100%);
+  transition: width 0.09s linear;
+}
+
+.ra-barra-retro-relleno[data-modo="altitud"] {
+  background: linear-gradient(90deg, #38bdf8 0%, #22c55e 55%, #f59e0b 85%, #ef4444 100%);
+}
+
+.ra-telemetria-sub {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.64rem;
+  color: #cbd5e1;
+}
+
+.hud-inferior {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 0.6rem;
+  flex-wrap: nowrap;
+}
+
+.hud-inferior .controles {
+  font-size: 0.72rem;
+  gap: 0.42rem;
+  padding: 0.5rem 0.72rem;
+  min-width: 0;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+@media (max-width: 960px) {
+  .hud-inferior {
+    flex-wrap: wrap;
+  }
+}
+
+.ra-radio-andina-deck {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  flex: 0 0 auto;
+  width: 20.5rem;
+  max-width: 100%;
+  padding: 0.45rem 0.68rem;
+  background: linear-gradient(180deg, rgba(31, 24, 19, 0.96) 0%, rgba(18, 13, 10, 0.96) 100%);
+  border: 2px solid #d97706;
+  border-radius: 2px;
+  box-shadow: inset 1px 1px 0 rgba(254, 243, 199, 0.2), inset -2px -2px 0 rgba(0, 0, 0, 0.7), 0 6px 16px rgba(0, 0, 0, 0.55);
+  color: #fef3c7;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ra-radio-andina-deck::before {
+  margin: -0.5rem -0.72rem 0.3rem;
+  height: 2px;
+}
+
+.ra-radio-andina-deck[data-paranormal="true"] {
+  border-color: #c084fc;
+  background: linear-gradient(180deg, rgba(38, 18, 54, 0.96) 0%, rgba(16, 10, 28, 0.96) 100%);
+}
+
+.ra-radio-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ra-radio-titulo {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fbbf24;
+  min-width: 0;
+}
+
+.ra-radio-andina-deck[data-paranormal="true"] .ra-radio-titulo {
+  color: #e9d5ff;
+}
+
+.ra-radio-led {
+  width: 0.48rem;
+  height: 0.48rem;
+  border-radius: 1px;
+  background: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+  flex-shrink: 0;
+}
+
+.ra-radio-andina-deck[data-encendida="false"] .ra-radio-led {
+  background: #64748b;
+  box-shadow: none;
+}
+
+.ra-radio-andina-deck[data-paranormal="true"] .ra-radio-led {
+  background: #c084fc;
+  box-shadow: 0 0 8px #c084fc;
+}
+
+.ra-radio-acciones {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.ra-radio-acciones button {
+  min-block-size: 26px;
+  min-inline-size: 26px;
+  padding: 0.16rem 0.48rem;
+  border-radius: 2px;
+  border: 1px solid #d97706;
+  background: #29201b;
+  color: #fef3c7;
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.ra-radio-acciones button:hover {
+  background: #443328;
+}
+
+.ra-radio-acciones button:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+.ra-radio-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.65rem;
+  color: #cbd5e1;
+}
+
+.ra-radio-boletin {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.28;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ra-walkie-talkie {
+  bottom: 7.4rem;
+  left: 1rem;
+}
+
+.ra-radar-circular {
+  bottom: 7.4rem;
+  right: 1rem;
+  width: 8.2rem;
+  height: 8.2rem;
+  border-radius: 2px;
+  border: 2px solid #d97706;
+  box-shadow: inset 1px 1px 0 rgba(254, 243, 199, 0.2), inset -2px -2px 0 rgba(0, 0, 0, 0.7), 0 8px 20px rgba(0, 0, 0, 0.65);
+}
+
+.ra-dial-velocidad,
+.ra-turbo-pista,
+.ra-medidor-carga-pista,
+.ra-badge-mapa,
+.etiqueta-puesto,
+.caja-indicador,
+.ra-badge-slowmo,
+.aviso-puesto,
+button,
+kbd {
+  border-radius: 2px;
+}
+
+body[data-modo-trailer="true"] .ra-banner-evento-dinamico,
+body[data-modo-trailer="true"] .ra-radio-andina-deck,
+body[data-modo-trailer="true"] #hud-telemetria-frenos,
+body[data-modo-trailer="true"] #hud-telemetria-altitud,
+body[data-modo-trailer="true"] #brujula-puesto,
+body[data-modo-trailer="true"] #aviso-puesto {
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.ra-pixel-art,
+.ra-sprite-ui,
+.ra-walkie-retrato,
+.ra-boleta-multa,
+.ra-logro-item,
+.ra-logro-popup,
+.ra-overlay-carga,
+.tarjeta-mapa-banner,
+.ra-radar-marco-img {
+  image-rendering: pixelated;
+}
+
+.ra-sprite-ui {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.ra-sprite-hud {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.ra-sprite-chip {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+.ra-sprite-modo {
+  width: 2.1rem;
+  height: 2.1rem;
+}
+
+.ra-sprite-estrella {
+  width: 1rem;
+  height: 1rem;
+  display: inline-block;
+  vertical-align: middle;
+  image-rendering: pixelated;
+}
+
+.ra-estrellas-final .ra-sprite-estrella {
+  width: 2rem;
+  height: 2rem;
+}
+
+.ra-logo-menu-steam {
+  display: block;
+  width: min(220px, 55vw);
+  max-height: 68px;
+  object-fit: contain;
+  margin-bottom: 0.35rem;
+  image-rendering: pixelated;
+}
+
+.ra-walkie-retrato {
+  position: relative;
+  width: 3.35rem;
+  height: 3.35rem;
+  padding: 0.28rem;
+  background-color: #1f1712;
+  background-image: url('${RUTAS_ASSETS_UI.retratos.marcoWalkie}');
+  background-size: 100% 100%;
+  border: 2px solid #d97706;
+}
+
+.ra-walkie-retrato-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  image-rendering: pixelated;
+}
+
+.ra-radio-locutor {
+  width: 1.45rem;
+  height: 1.45rem;
+  border: 1px solid #d97706;
+  background: #140f0c;
+  object-fit: cover;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+}
+
+.ra-boleta-multa {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  text-align: left;
+  background-color: #1c1613;
+  background-image: linear-gradient(180deg, rgba(24, 16, 14, 0.84) 0%, rgba(15, 11, 10, 0.92) 100%), url('${RUTAS_ASSETS_UI.menus.boletaMulta}');
+  background-size: 100% 100%;
+}
+
+.ra-boleta-policia {
+  width: 3rem;
+  height: 3rem;
+  border: 2px solid #fca5a5;
+  background: #0f172a;
+  object-fit: cover;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+}
+
+.ra-boleta-textos {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.ra-final-retrato {
+  width: 5rem;
+  height: 5rem;
+  border: 2px solid #fbbf24;
+  background: #140f0c;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.ra-garaje-vehiculo-cab {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.ra-garaje-vehiculo-img {
+  width: 3.4rem;
+  height: 2.2rem;
+  object-fit: contain;
+  background: rgba(12, 9, 7, 0.72);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  padding: 0.15rem;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+}
+
+.ra-garaje-mejora-img {
+  width: 2rem;
+  height: 2rem;
+  object-fit: contain;
+  background: rgba(12, 9, 7, 0.72);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  padding: 0.12rem;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+}
+
+.tarjeta-mapa-banner {
+  position: relative;
+  overflow: hidden;
+  background-size: cover;
+  background-position: center;
+}
+
+.tarjeta-mapa-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+  opacity: 0.88;
+  image-rendering: pixelated;
+}
+
+.tarjeta-mapa-banner > .tarjeta-mapa-dificultad,
+.tarjeta-mapa-banner > .tarjeta-mapa-estrellas {
+  position: relative;
+  z-index: 1;
+}
+
+.ra-casa-img {
+  width: 100%;
+  height: 4.8rem;
+  object-fit: cover;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  background: #120d0a;
+  image-rendering: pixelated;
+}
+
+.ra-logro-item {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.55rem;
+  background-color: #1c1613;
+  background-image: linear-gradient(180deg, rgba(24, 18, 14, 0.82) 0%, rgba(16, 12, 9, 0.92) 100%), url('${RUTAS_ASSETS_UI.menus.placaLogro}');
+  background-size: 100% 100%;
+}
+
+.ra-logro-item[data-desbloqueado="true"] {
+  background-image: linear-gradient(145deg, rgba(120, 53, 15, 0.52) 0%, rgba(20, 15, 12, 0.84) 100%), url('${RUTAS_ASSETS_UI.menus.placaLogro}');
+}
+
+.ra-logro-emblema {
+  width: 2.55rem;
+  height: 2.55rem;
+  flex-shrink: 0;
+  object-fit: contain;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: rgba(12, 9, 7, 0.82);
+  padding: 0.14rem;
+  image-rendering: pixelated;
+}
+
+.ra-logro-cuerpo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  min-width: 0;
+}
+
+.ra-logro-popup {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.7rem;
+  background-color: #1c1613;
+  background-image: linear-gradient(135deg, rgba(120, 53, 15, 0.82) 0%, rgba(15, 11, 9, 0.92) 100%), url('${RUTAS_ASSETS_UI.menus.placaLogro}');
+  background-size: 100% 100%;
+}
+
+.ra-logro-popup-icono {
+  width: 3rem;
+  height: 3rem;
+  flex-shrink: 0;
+  object-fit: contain;
+  border: 2px solid #facc15;
+  background: rgba(12, 9, 7, 0.85);
+  padding: 0.15rem;
+  image-rendering: pixelated;
+}
+
+.ra-logro-popup-textos {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.ra-radar-marco-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  opacity: 0.42;
+}
+
+.ra-dial-velocidad {
+  background-size: cover;
+  background-position: center;
+}
+
+.ra-dial-centro {
+  background-image: linear-gradient(rgba(15, 11, 9, 0.82), rgba(15, 11, 9, 0.88)), url('${RUTAS_ASSETS_UI.hud.velocimetroBase}');
+  background-size: cover;
+  background-position: center;
+  image-rendering: pixelated;
+}
+
+.ra-turbo-pista {
+  background-image: url('${RUTAS_ASSETS_UI.hud.barraNitro}');
+  background-size: 100% 100%;
+  image-rendering: pixelated;
+}
+
+.ra-barra-frenos-pista {
+  background-image: url('${RUTAS_ASSETS_UI.hud.barraFrenos}');
+  background-size: 100% 100%;
+  image-rendering: pixelated;
+}
+
+.ra-overlay-carga {
+  background-image: linear-gradient(160deg, rgba(18, 13, 10, 0.74) 0%, rgba(12, 9, 7, 0.9) 100%), url('${RUTAS_ASSETS_UI.menus.fondoCarga}');
+  background-size: cover;
+  background-position: center;
+}
+
+.ra-carga-icono img {
+  width: 4.1rem;
+  height: 4.1rem;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.ra-alerta-radar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ra-inline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.ra-tarjeta-carrera-cab {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+@keyframes ra-pulso-alerta-goldsrc {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.18); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   progress.ra-progreso-carga {
     --progress-bar-indeterminate-animation-duration: 10s;
@@ -2209,6 +2923,9 @@ dialog.dialogo-modal#panel-inicio::backdrop {
   .tarjeta-mapa,
   .brujula-flecha,
   .ra-turbo-relleno,
+  .ra-barra-retro-relleno,
+  .ra-banner-evento-dinamico[data-activo="true"],
+  .ra-bloque-telemetria-andina[data-alerta="falla"],
   .notificacion-toast[popover],
   .ra-popup-flotante-centro,
   .ra-walkie-talkie[data-transmitiendo="true"],
@@ -2539,16 +3256,38 @@ function obtenerAhoraMs() {
   return Date.now();
 }
 
+function crearSpriteUI(categoria, clave, opciones = {}) {
+  const img = catalogoAssets.crearElementoImagen(categoria, clave, {
+    alt: opciones.alt || '',
+    className: opciones.className ? `ra-sprite-ui ra-pixel-art ${opciones.className}` : 'ra-sprite-ui ra-pixel-art',
+    ancho: opciones.ancho,
+    alto: opciones.alto
+  });
+  if (img && opciones.ariaHidden !== false) {
+    img.setAttribute('aria-hidden', 'true');
+  }
+  return img;
+}
+
 function crearElementoEstrellas(estrellasActivas = 0, claseContenedor = 'tarjeta-mapa-estrellas') {
   const contenedor = document.createElement('div');
   contenedor.className = claseContenedor;
   contenedor.setAttribute('aria-label', `${estrellasActivas} de 3 estrellas`);
   for (let i = 1; i <= 3; i++) {
+    const activa = i <= estrellasActivas;
     const estrella = document.createElement('span');
     estrella.className = 'estrella-icono';
-    estrella.dataset.activa = String(i <= estrellasActivas);
-    estrella.textContent = '★';
+    estrella.dataset.activa = String(activa);
     estrella.setAttribute('aria-hidden', 'true');
+    const sprite = crearSpriteUI('hud', activa ? 'estrellaActiva' : 'estrellaVacia', {
+      className: 'ra-sprite-estrella',
+      alt: ''
+    });
+    if (sprite) {
+      estrella.appendChild(sprite);
+    } else {
+      estrella.textContent = '★';
+    }
     contenedor.appendChild(estrella);
   }
   return contenedor;
@@ -2955,6 +3694,10 @@ export function crearInterfaz(opciones = {}) {
   const alIniciarTurnoInfinito = typeof opciones.alIniciarTurnoInfinito === 'function' ? opciones.alIniciarTurnoInfinito : null;
   const alCrearSalaP2P = typeof opciones.alCrearSalaP2P === 'function' ? opciones.alCrearSalaP2P : null;
   const alUnirseSalaP2P = typeof opciones.alUnirseSalaP2P === 'function' ? opciones.alUnirseSalaP2P : null;
+  const alVolverMenuRanuras = typeof opciones.alVolverMenuRanuras === 'function' ? opciones.alVolverMenuRanuras : null;
+  const alSintonizarRadio = typeof opciones.alSintonizarRadio === 'function' ? opciones.alSintonizarRadio : null;
+  const alAlternarRadio = typeof opciones.alAlternarRadio === 'function' ? opciones.alAlternarRadio : null;
+  const montarInicialmente = opciones.montarInicialmente !== false;
   const obtenerPuestosPersonalizados = typeof opciones.obtenerPuestos === 'function' ? opciones.obtenerPuestos : null;
   const storageExplicito = opciones.storage || null;
   const cajasIniciales = esNumeroValido(opciones.cajasIniciales) ? opciones.cajasIniciales : CAJAS_INICIALES;
@@ -2966,6 +3709,8 @@ export function crearInterfaz(opciones = {}) {
           ...mapa
         }))
       : MAPAS_INTERFAZ.map(mapa => ({ ...mapa, puestos: mapa.puestos.map(p => ({ ...p })) }));
+  const catalogoInterfaz = opciones.catalogoAssets || catalogoAssets;
+  let turboActivoPrevio = false;
 
   asegurarPolyfillPopover();
   asegurarEstilosUI();
@@ -3051,8 +3796,14 @@ export function crearInterfaz(opciones = {}) {
   let elBoletaTitulo = null;
   let elBoletaDetalle = null;
   let elPopupLogro = null;
+  let elPopupLogroIcono = null;
   let elPopupLogroTitulo = null;
   let elPopupLogroDesc = null;
+  let elAlertaRadarTexto = null;
+  let elCargaHudIcono = null;
+  let elClimaHudIcono = null;
+  let elRetratoFinal = null;
+  let elWalkieRetratoImg = null;
   let elOverlayCinematica = null;
   let elCineActo = null;
   let elCineSubtitulo = null;
@@ -3130,6 +3881,125 @@ export function crearInterfaz(opciones = {}) {
   let elEstadoCargaVivo = null;
   let elPanelPausa = null;
   let botonReanudarPausa = null;
+  let elColumnaCentroHud = null;
+  let elEventoBanner = null;
+  let elEventoTitulo = null;
+  let elEventoDetalle = null;
+  let elFrenosBloque = null;
+  let elFrenosValor = null;
+  let elFrenosEstado = null;
+  let elFrenosBarra = null;
+  let elFrenosSub = null;
+  let elAltitudBloque = null;
+  let elAltitudValor = null;
+  let elAltitudEstado = null;
+  let elAltitudBarra = null;
+  let elAltitudSub = null;
+  let elRadioDeck = null;
+  let elRadioEstacion = null;
+  let elRadioSenal = null;
+  let elRadioBoletin = null;
+  let botonSintonizarRadio = null;
+  let botonToggleRadio = null;
+  let domGameplayMontado = false;
+  let estadoFSMActual = null;
+  let ultimoEventoAnunciadoClave = '';
+  const listenersInterfaz = [];
+  let ultimaTelemetriaAndina = {
+    frenos: {
+      temperaturaC: 45,
+      fadeFactor: 0,
+      failed: false,
+      engineBrakeStage: 0,
+      marchaRecomendada: 3,
+      nivelAlerta: 'normal'
+    },
+    altitud: {
+      altitudMsnm: 3350,
+      bandaAltitud: 'Quechua',
+      sorocheActivo: false,
+      powerMultiplier: 1,
+      misfireActive: false
+    },
+    eventoDinamico: {
+      activo: false,
+      tipo: null,
+      titulo: 'Ruta despejada',
+      restanteSeg: 0,
+      alertaTexto: 'Sin alertas activas en la cordillera.'
+    },
+    radioAndina: {
+      encendida: true,
+      emisora: 'Radio Cumbre AM',
+      frecuenciaKhz: 890,
+      senal: 1,
+      boletin: 'En sintonía · Cordillera AM',
+      paranormalActivo: false
+    }
+  };
+
+  function registrarListenerInterfaz(objetivo, evento, manejador, opts = false) {
+    if (!objetivo || typeof objetivo.addEventListener !== 'function') {
+      return;
+    }
+    objetivo.addEventListener(evento, manejador, opts);
+    listenersInterfaz.push({ objetivo, evento, manejador, opts });
+  }
+
+  function limpiarListenersInterfaz() {
+    for (const item of listenersInterfaz) {
+      if (item.objetivo && typeof item.objetivo.removeEventListener === 'function') {
+        item.objetivo.removeEventListener(item.evento, item.manejador, item.opts);
+      }
+    }
+    listenersInterfaz.length = 0;
+  }
+
+  function resolverEtiquetaEventoAndino(tipo) {
+    const mapaEtiquetas = {
+      huaico: 'HUAICO',
+      sismo: 'SISMO ANDINO',
+      paro_bloqueo: 'PARO Y BLOQUEO',
+      cruce_alpacas: 'CRUCE DE ALPACAS',
+      quimica_carga: 'REACCIÓN DE CARGA'
+    };
+    return mapaEtiquetas[tipo] || String(tipo || 'EVENTO').toUpperCase();
+  }
+
+  function sintonizarSiguienteRadioUI() {
+    if (alSintonizarRadio) {
+      return alSintonizarRadio();
+    }
+    const estaciones = ['cumbre_am', 'sierra_viva', 'trueno_andino', 'frecuencia_misterio'];
+    const estadoActual = typeof obtenerEstadoRadioAndina === 'function' ? obtenerEstadoRadioAndina() : null;
+    const actualId = estadoActual && estadoActual.cumbreAM ? estadoActual.cumbreAM.stationId : 'cumbre_am';
+    const idx = estaciones.indexOf(actualId);
+    const siguiente = estaciones[(idx + 1) % estaciones.length];
+    if (typeof sintonizarRadioAndina === 'function') {
+      const res = sintonizarRadioAndina(siguiente);
+      if (res && res.ok && res.station) {
+        transmitirWalkieTalkie(`Sintonizado: ${res.station.name}`, {
+          canal: `${res.station.frequencyKhz} AM`,
+          silencioso: true
+        });
+      }
+      actualizarIndicadoresAndinos({});
+      return res;
+    }
+    return null;
+  }
+
+  function alternarRadioUI() {
+    if (alAlternarRadio) {
+      return alAlternarRadio();
+    }
+    if (typeof alternarRadioAndina === 'function') {
+      const estado = alternarRadioAndina();
+      actualizarIndicadoresAndinos({});
+      return estado;
+    }
+    return false;
+  }
 
   function obtenerInfoMapa(idMapa = mapaSeleccionado) {
     return catalogoMapas.find(item => item.id === idMapa) || catalogoMapas[0];
@@ -3289,13 +4159,22 @@ export function crearInterfaz(opciones = {}) {
         costo.textContent = economia.nivelCasa >= item.nivel ? 'DESBLOQUEADA' : `S/ ${item.costo}`;
         cab.append(etq, costo);
 
+        const imgCasa = crearSpriteUI('casa', item.nivel, {
+          className: 'ra-casa-img',
+          alt: item.nombre,
+          ariaHidden: false
+        });
         const tit = document.createElement('strong');
         tit.textContent = item.nombre;
         const desc = document.createElement('p');
         desc.className = 'tarjeta-mapa-desc';
         desc.textContent = item.descripcion;
 
-        card.append(cab, tit, desc);
+        if (imgCasa) {
+          card.append(cab, imgCasa, tit, desc);
+        } else {
+          card.append(cab, tit, desc);
+        }
         return card;
       });
       elRejillaCasa.replaceChildren(...nodosCasa);
@@ -3324,13 +4203,26 @@ export function crearInterfaz(opciones = {}) {
         card.className = 'ra-logro-item';
         card.dataset.logroId = item.id;
         card.dataset.desbloqueado = String(Boolean(item.desbloqueado));
+        const claveEmblema = item.desbloqueado && RUTAS_ASSETS_UI.logros[item.id] ? item.id : 'bloqueado';
+        const emblema = crearSpriteUI('logros', claveEmblema, {
+          className: 'ra-logro-emblema',
+          alt: item.titulo,
+          ariaHidden: false
+        });
+        const cuerpoLogro = document.createElement('div');
+        cuerpoLogro.className = 'ra-logro-cuerpo';
         const tit = document.createElement('span');
         tit.className = 'ra-logro-titulo';
-        tit.textContent = `${item.desbloqueado ? '🏆 ' : '🔒 '}${item.titulo}`;
+        tit.textContent = item.titulo;
         const desc = document.createElement('span');
         desc.className = 'ra-logro-desc';
         desc.textContent = item.descripcion;
-        card.append(tit, desc);
+        cuerpoLogro.append(tit, desc);
+        if (emblema) {
+          card.append(emblema, cuerpoLogro);
+        } else {
+          card.append(cuerpoLogro);
+        }
         return card;
       });
       elRejillaLogros.replaceChildren(...nodosLogros);
@@ -3420,10 +4312,23 @@ export function crearInterfaz(opciones = {}) {
       const card = document.createElement('div');
       card.className = 'ra-garaje-card';
       card.dataset.activo = String(veh.equipado);
+      card.dataset.vehiculoId = veh.id;
       const top = document.createElement('div');
       top.className = 'ra-garaje-card-top';
+      const cabVeh = document.createElement('div');
+      cabVeh.className = 'ra-garaje-vehiculo-cab';
+      const spriteVeh = crearSpriteUI('vehiculos', veh.id, {
+        className: 'ra-garaje-vehiculo-img',
+        alt: veh.nombre,
+        ariaHidden: false
+      });
       const nom = document.createElement('strong');
       nom.textContent = `${veh.nombre} · ${veh.tipo}`;
+      if (spriteVeh) {
+        cabVeh.append(spriteVeh, nom);
+      } else {
+        cabVeh.appendChild(nom);
+      }
       const btn = document.createElement('button');
       btn.type = 'button';
       if (veh.equipado) {
@@ -3443,7 +4348,7 @@ export function crearInterfaz(opciones = {}) {
           notificarCambioGaraje();
         });
       }
-      top.append(nom, btn);
+      top.append(cabVeh, btn);
       const desc = document.createElement('span');
       desc.textContent = veh.descripcion;
       card.append(top, desc);
@@ -3460,8 +4365,19 @@ export function crearInterfaz(opciones = {}) {
       card.dataset.activo = String(mej.nivelActual > 0);
       const top = document.createElement('div');
       top.className = 'ra-garaje-card-top';
+      const cabMej = document.createElement('div');
+      cabMej.className = 'ra-garaje-vehiculo-cab';
+      const spriteMej = crearSpriteUI('mejoras', mej.id, {
+        className: 'ra-garaje-mejora-img',
+        alt: mej.nombre
+      });
       const nom = document.createElement('strong');
       nom.textContent = `${mej.nombre} (Nv. ${mej.nivelActual}/${mej.nivelMaximo})`;
+      if (spriteMej) {
+        cabMej.append(spriteMej, nom);
+      } else {
+        cabMej.appendChild(nom);
+      }
       const btn = document.createElement('button');
       btn.type = 'button';
       if (mej.enMaximo) {
@@ -3475,7 +4391,7 @@ export function crearInterfaz(opciones = {}) {
           notificarCambioGaraje();
         });
       }
-      top.append(nom, btn);
+      top.append(cabMej, btn);
       const desc = document.createElement('span');
       desc.textContent = mej.descripcion;
       card.append(top, desc);
@@ -3491,7 +4407,15 @@ export function crearInterfaz(opciones = {}) {
       btn.type = 'button';
       btn.className = 'ra-chip-cosmetico';
       btn.dataset.activo = String(carga.seleccionada);
-      btn.textContent = `${carga.nombre}`;
+      const spriteCarga = crearSpriteUI('carga', carga.id, {
+        className: 'ra-sprite-chip',
+        alt: carga.nombre
+      });
+      if (spriteCarga) {
+        btn.append(spriteCarga, carga.nombre);
+      } else {
+        btn.textContent = `${carga.nombre}`;
+      }
       btn.title = carga.descripcion;
       btn.addEventListener('click', () => {
         seleccionarTipoCargaPartida(carga.id, storageExplicito);
@@ -3509,10 +4433,18 @@ export function crearInterfaz(opciones = {}) {
       btn.type = 'button';
       btn.className = 'ra-chip-cosmetico';
       btn.dataset.activo = String(p.equipada);
+      const spritePintura = crearSpriteUI('pinturas', p.id, {
+        className: 'ra-sprite-chip',
+        alt: p.nombre
+      });
       const muestra = document.createElement('span');
       muestra.className = 'ra-muestra-color';
       muestra.style.background = p.hex;
-      btn.append(muestra, p.desbloqueada ? p.nombre : `${p.nombre} (S/ ${p.costo})`);
+      if (spritePintura) {
+        btn.append(spritePintura, muestra, p.desbloqueada ? p.nombre : `${p.nombre} (S/ ${p.costo})`);
+      } else {
+        btn.append(muestra, p.desbloqueada ? p.nombre : `${p.nombre} (S/ ${p.costo})`);
+      }
       btn.disabled = !p.desbloqueada && garaje.dinero < p.costo;
       btn.addEventListener('click', () => {
         comprarPinturaPartida(p.id, storageExplicito);
@@ -3530,7 +4462,16 @@ export function crearInterfaz(opciones = {}) {
       btn.type = 'button';
       btn.className = 'ra-chip-cosmetico';
       btn.dataset.activo = String(s.equipado);
-      btn.textContent = s.desbloqueado ? s.nombre : `${s.nombre} (S/ ${s.costo})`;
+      const spriteSombrero = crearSpriteUI('sombreros', s.id, {
+        className: 'ra-sprite-chip',
+        alt: s.nombre
+      });
+      const textoSombrero = s.desbloqueado ? s.nombre : `${s.nombre} (S/ ${s.costo})`;
+      if (spriteSombrero) {
+        btn.append(spriteSombrero, textoSombrero);
+      } else {
+        btn.textContent = textoSombrero;
+      }
       btn.disabled = !s.desbloqueado && garaje.dinero < s.costo;
       btn.addEventListener('click', () => {
         comprarSombreroPartida(s.id, storageExplicito);
@@ -3549,7 +4490,7 @@ export function crearInterfaz(opciones = {}) {
     if (typeof seleccionarMapaPartida === 'function') {
       seleccionarMapaPartida(mapaSeleccionado, false);
     }
-    if (alSeleccionarMapa) {
+    if (!opcionesSeleccion.omitirCallback && alSeleccionarMapa) {
       alSeleccionarMapa(mapaSeleccionado, info);
     } else if (moduloEscenario && typeof moduloEscenario.cargarMapa === 'function') {
       moduloEscenario.cargarMapa(mapaSeleccionado);
@@ -3589,6 +4530,11 @@ export function crearInterfaz(opciones = {}) {
     encabezado.className = 'ra-menu-encabezado';
 
     const bloqueTitulo = document.createElement('div');
+    const logoMenuSteam = crearSpriteUI('menus', 'logo', {
+      className: 'ra-logo-menu-steam',
+      alt: 'Ruta Andina',
+      ariaHidden: false
+    });
     const etiqueta = document.createElement('span');
     etiqueta.className = 'ra-etiqueta-steam';
     etiqueta.textContent = 'EDICIÓN STEAM · ENTREGA ANDINA';
@@ -3601,7 +4547,11 @@ export function crearInterfaz(opciones = {}) {
     desc.className = 'ra-menu-descripcion';
     desc.textContent = 'Elige una ruta de la cordillera, protege tus 5 cajas frágiles y completa los 3 puestos para ganar hasta 3 estrellas.';
 
-    bloqueTitulo.append(etiqueta, titulo, desc);
+    if (logoMenuSteam) {
+      bloqueTitulo.append(logoMenuSteam, etiqueta, titulo, desc);
+    } else {
+      bloqueTitulo.append(etiqueta, titulo, desc);
+    }
 
     const chipsResumen = document.createElement('div');
     chipsResumen.className = 'ra-resumen-chips';
@@ -3641,19 +4591,27 @@ export function crearInterfaz(opciones = {}) {
     botonesPestanasMenu.clear();
     panelesPestanasMenu.clear();
     const pestanasDefinicion = [
-      { id: 'rutas', texto: 'Rutas (10)' },
-      { id: 'carrera', texto: 'Copa Carrera (IA / 2P / P2P)' },
-      { id: 'garaje', texto: 'Garaje y Taller' },
-      { id: 'casa', texto: 'Mi Casa · Hub 3D' },
-      { id: 'logros', texto: 'Logros (12)' }
+      { id: 'rutas', texto: 'Rutas (10)', icono: ['modos', 'historia'] },
+      { id: 'carrera', texto: 'Copa Carrera (IA / 2P / P2P)', icono: ['modos', 'carrera'] },
+      { id: 'garaje', texto: 'Garaje y Taller', icono: ['mejoras', 'red-sujecion'] },
+      { id: 'casa', texto: 'Mi Casa · Hub 3D', icono: ['casa', 1] },
+      { id: 'logros', texto: 'Logros (12)', icono: ['logros', 'campeon-andino'] }
     ];
     for (const tab of pestanasDefinicion) {
       const btnTab = document.createElement('button');
       btnTab.type = 'button';
-      btnTab.className = 'ra-pestana-btn';
+      btnTab.className = 'ra-pestana-btn ra-inline-label';
       btnTab.dataset.tab = tab.id;
       btnTab.setAttribute('role', 'tab');
-      btnTab.textContent = tab.texto;
+      const spriteTab = crearSpriteUI(tab.icono[0], tab.icono[1], {
+        className: 'ra-sprite-hud',
+        alt: ''
+      });
+      if (spriteTab) {
+        btnTab.append(spriteTab, tab.texto);
+      } else {
+        btnTab.textContent = tab.texto;
+      }
       btnTab.addEventListener('click', () => {
         seleccionarPestanaMenu(tab.id);
       });
@@ -3679,6 +4637,15 @@ export function crearInterfaz(opciones = {}) {
       const banner = document.createElement('div');
       banner.className = 'tarjeta-mapa-banner';
       banner.style.background = mapa.gradiente;
+
+      const imgMapa = crearSpriteUI('mapas', mapa.id, {
+        className: 'tarjeta-mapa-img',
+        alt: mapa.nombre,
+        ariaHidden: false
+      });
+      if (imgMapa) {
+        banner.appendChild(imgMapa);
+      }
 
       const badgeDif = document.createElement('span');
       badgeDif.className = 'tarjeta-mapa-dificultad';
@@ -3730,8 +4697,13 @@ export function crearInterfaz(opciones = {}) {
 
     const cardIA = document.createElement('div');
     cardIA.className = 'ra-tarjeta-carrera';
+    const cabIA = document.createElement('div');
+    cabIA.className = 'ra-tarjeta-carrera-cab';
+    const iconoIA = crearSpriteUI('modos', 'carrera', { className: 'ra-sprite-modo', alt: 'Modo Carrera IA' });
     const titIA = document.createElement('h3');
     titIA.textContent = 'Carrera vs 3 Repartidores IA';
+    if (iconoIA) cabIA.append(iconoIA, titIA);
+    else cabIA.appendChild(titIA);
     const descIA = document.createElement('p');
     descIA.textContent = 'Compite contra Mateo (El Toro), Camila (El Cóndor) y Don Tito (El Titán). Podio por Velocidad + Paquetes - Multas.';
     const btnIA = document.createElement('button');
@@ -3740,12 +4712,17 @@ export function crearInterfaz(opciones = {}) {
     btnIA.className = 'boton-primario';
     btnIA.textContent = 'Correr vs 3 IA';
     btnIA.addEventListener('click', () => iniciarDesdeMenuCarrera(MODOS_CARRERA.CARRERA_IA));
-    cardIA.append(titIA, descIA, btnIA);
+    cardIA.append(cabIA, descIA, btnIA);
 
     const card2P = document.createElement('div');
     card2P.className = 'ra-tarjeta-carrera';
+    const cab2P = document.createElement('div');
+    cab2P.className = 'ra-tarjeta-carrera-cab';
+    const icono2P = crearSpriteUI('modos', 'splitscreen', { className: 'ra-sprite-modo', alt: 'Pantalla Dividida' });
     const tit2P = document.createElement('h3');
     tit2P.textContent = 'Pantalla Dividida Local (2P)';
+    if (icono2P) cab2P.append(icono2P, tit2P);
+    else cab2P.appendChild(tit2P);
     const desc2P = document.createElement('p');
     desc2P.textContent = 'J1: WASD + E + H + Shift · J2: Flechas + Enter + K + CtrlDerecho en el mismo lienzo WebGL.';
     const btn2P = document.createElement('button');
@@ -3754,12 +4731,17 @@ export function crearInterfaz(opciones = {}) {
     btn2P.className = 'boton-primario';
     btn2P.textContent = 'Jugar 2P Dividida';
     btn2P.addEventListener('click', () => iniciarDesdeMenuCarrera(MODOS_CARRERA.PANTALLA_DIVIDIDA));
-    card2P.append(tit2P, desc2P, btn2P);
+    card2P.append(cab2P, desc2P, btn2P);
 
     const cardP2P = document.createElement('div');
     cardP2P.className = 'ra-tarjeta-carrera';
+    const cabP2P = document.createElement('div');
+    cabP2P.className = 'ra-tarjeta-carrera-cab';
+    const iconoP2P = crearSpriteUI('modos', 'p2p', { className: 'ra-sprite-modo', alt: 'Sala P2P' });
     const titP2P = document.createElement('h3');
     titP2P.textContent = 'Sala Online / Local P2P';
+    if (iconoP2P) cabP2P.append(iconoP2P, titP2P);
+    else cabP2P.appendChild(titP2P);
     const descP2P = document.createElement('p');
     descP2P.textContent = 'Crea una sala de 4 letras o únete desde otra pestaña/red (WebRTC + BroadcastChannel) en tiempo real.';
     const contSala = document.createElement('div');
@@ -3812,7 +4794,7 @@ export function crearInterfaz(opciones = {}) {
       iniciarDesdeMenuCarrera(MODOS_CARRERA.SALA_P2P, { codigoSala: cod });
     });
     contSala.append(labelCodigo, filaInput, elEstadoSalaTexto, btnCorrerP2P);
-    cardP2P.append(titP2P, descP2P, contSala);
+    cardP2P.append(cabP2P, descP2P, contSala);
 
     elContenedorCarrera.append(cardIA, card2P, cardP2P);
 
@@ -3820,8 +4802,13 @@ export function crearInterfaz(opciones = {}) {
       const btnInf = document.createElement('button');
       btnInf.type = 'button';
       btnInf.id = 'boton-turno-infinito';
-      btnInf.className = 'ra-boton-secundario';
-      btnInf.textContent = 'Modo Turno Infinito (+18s por entrega · Multiplicador creciente)';
+      btnInf.className = 'ra-boton-secundario ra-inline-label';
+      const iconoInf = crearSpriteUI('modos', 'infinito', { className: 'ra-sprite-hud', alt: 'Turno Infinito' });
+      if (iconoInf) {
+        btnInf.append(iconoInf, 'Modo Turno Infinito (+18s por entrega · Multiplicador creciente)');
+      } else {
+        btnInf.textContent = 'Modo Turno Infinito (+18s por entrega · Multiplicador creciente)';
+      }
       btnInf.addEventListener('click', () => {
         cerrarDialogoModal(elPanelInicio);
         partidaIniciada = true;
@@ -3878,9 +4865,19 @@ export function crearInterfaz(opciones = {}) {
 
     const guia = document.createElement('div');
     guia.className = 'ra-controles-steam';
+    const iconosControlRapido = {
+      H: ['hud', 'bocina'],
+      F3: ['modos', 'debugF3'],
+      F9: ['modos', 'camaraF9']
+    };
     for (const control of CONTROLES_RAPIDOS) {
       const item = document.createElement('span');
       item.className = 'ra-control-item';
+      const claveIcono = control.teclas.length === 1 ? iconosControlRapido[control.teclas[0]] : null;
+      if (claveIcono) {
+        const sp = crearSpriteUI(claveIcono[0], claveIcono[1], { className: 'ra-sprite-hud', alt: '' });
+        if (sp) item.appendChild(sp);
+      }
       for (const tecla of control.teclas) {
         const kbd = document.createElement('kbd');
         kbd.textContent = tecla;
@@ -3927,6 +4924,18 @@ export function crearInterfaz(opciones = {}) {
     });
 
     grupoBotonesIzq.append(botonAudioMenu, botonVerHub, botonVerIntro);
+    if (alVolverMenuRanuras) {
+      const botonRanurasMenu = document.createElement('button');
+      botonRanurasMenu.type = 'button';
+      botonRanurasMenu.id = 'boton-ranuras-menu';
+      botonRanurasMenu.className = 'ra-boton-secundario';
+      botonRanurasMenu.textContent = 'Ranuras (3)';
+      botonRanurasMenu.addEventListener('click', () => {
+        cerrarDialogoModal(elPanelInicio);
+        alVolverMenuRanuras();
+      });
+      grupoBotonesIzq.appendChild(botonRanurasMenu);
+    }
 
     const nuevoBotonJugar = document.createElement('button');
     nuevoBotonJugar.type = 'button';
@@ -3971,6 +4980,15 @@ export function crearInterfaz(opciones = {}) {
     elInsigniaFinal = document.createElement('span');
     elInsigniaFinal.className = 'ra-insignia-final';
     elInsigniaFinal.textContent = 'RESULTADO DE RUTA';
+
+    elRetratoFinal = crearSpriteUI('personajes', 'repartidorVictoria', {
+      className: 'ra-final-retrato',
+      alt: 'Repartidor andino',
+      ariaHidden: false
+    });
+    if (elRetratoFinal) {
+      elRetratoFinal.id = 'final-retrato-repartidor';
+    }
 
     const titulo = document.createElement('h1');
     titulo.id = 'titulo-final';
@@ -4043,7 +5061,7 @@ export function crearInterfaz(opciones = {}) {
     botonSiguienteMapa.addEventListener('click', () => {
       const siguiente = obtenerSiguienteMapa(mapaSeleccionado);
       cerrarDialogoModal(elPanelFinal);
-      seleccionarMapa(siguiente.id);
+      seleccionarMapa(siguiente.id, { omitirCallback: Boolean(alSiguienteMapa) });
       if (alSiguienteMapa) {
         alSiguienteMapa(siguiente.id, siguiente);
       } else {
@@ -4083,6 +5101,7 @@ export function crearInterfaz(opciones = {}) {
     elPodioFinal.hidden = true;
     contenedor.append(
       elInsigniaFinal,
+      ...(elRetratoFinal ? [elRetratoFinal] : []),
       titulo,
       elEstrellasFinal,
       elNuevoRecordFinal,
@@ -4099,7 +5118,11 @@ export function crearInterfaz(opciones = {}) {
       return;
     }
     const hudSuperior = document.querySelector('.hud-superior');
-    if (hudSuperior && !document.getElementById('brujula-puesto')) {
+    if (hudSuperior && !document.getElementById('columna-centro-hud')) {
+      elColumnaCentroHud = document.createElement('div');
+      elColumnaCentroHud.className = 'ra-columna-centro-hud';
+      elColumnaCentroHud.id = 'columna-centro-hud';
+
       const tarjetaBrujula = document.createElement('section');
       tarjetaBrujula.className = 'tarjeta tarjeta-brujula';
       tarjetaBrujula.id = 'brujula-puesto';
@@ -4138,12 +5161,38 @@ export function crearInterfaz(opciones = {}) {
       datos.append(etiqueta, elBrujulaObjetivo, meta);
       tarjetaBrujula.append(elBrujulaEsfera, datos);
 
+      elEventoBanner = document.createElement('section');
+      elEventoBanner.className = 'ra-banner-evento-dinamico';
+      elEventoBanner.id = 'hud-evento-dinamico';
+      elEventoBanner.dataset.activo = 'false';
+      elEventoBanner.setAttribute('aria-label', 'Eventos dinámicos andinos');
+
+      const cabEvento = document.createElement('div');
+      cabEvento.className = 'ra-evento-cabecera';
+      elEventoTitulo = document.createElement('span');
+      elEventoTitulo.id = 'hud-evento-titulo';
+      elEventoTitulo.textContent = 'EVENTOS · RUTA DESPEJADA';
+      cabEvento.appendChild(elEventoTitulo);
+
+      elEventoDetalle = document.createElement('p');
+      elEventoDetalle.className = 'ra-evento-detalle';
+      elEventoDetalle.id = 'hud-evento-detalle';
+      elEventoDetalle.textContent = 'Sin alertas activas en la cordillera.';
+
+      elEventoBanner.append(cabEvento, elEventoDetalle);
+      elColumnaCentroHud.append(tarjetaBrujula, elEventoBanner);
+
       const tarjetas = hudSuperior.querySelectorAll(':scope > .tarjeta');
       if (tarjetas.length >= 2) {
-        hudSuperior.insertBefore(tarjetaBrujula, tarjetas[1]);
+        hudSuperior.insertBefore(elColumnaCentroHud, tarjetas[1]);
       } else {
-        hudSuperior.appendChild(tarjetaBrujula);
+        hudSuperior.appendChild(elColumnaCentroHud);
       }
+    } else if (document.getElementById('columna-centro-hud')) {
+      elColumnaCentroHud = document.getElementById('columna-centro-hud');
+      elEventoBanner = document.getElementById('hud-evento-dinamico');
+      elEventoTitulo = document.getElementById('hud-evento-titulo');
+      elEventoDetalle = document.getElementById('hud-evento-detalle');
     }
 
     const tarjetaMision = elEstado ? elEstado.closest('.tarjeta') : null;
@@ -4152,12 +5201,21 @@ export function crearInterfaz(opciones = {}) {
       if (tituloMision) {
         const cabecera = document.createElement('div');
         cabecera.className = 'ra-cabecera-mision';
+        const wrapBadge = document.createElement('span');
+        wrapBadge.className = 'ra-inline-label';
+        elClimaHudIcono = crearSpriteUI('hud', 'viento', { className: 'ra-sprite-hud', alt: 'Clima' });
+        if (elClimaHudIcono) {
+          elClimaHudIcono.id = 'hud-icono-clima';
+          elClimaHudIcono.hidden = true;
+          wrapBadge.appendChild(elClimaHudIcono);
+        }
         elMapaBadgeHud = document.createElement('span');
         elMapaBadgeHud.className = 'ra-badge-mapa';
         elMapaBadgeHud.id = 'hud-mapa-actual';
         elMapaBadgeHud.textContent = obtenerInfoMapa(mapaSeleccionado).nombre;
+        wrapBadge.appendChild(elMapaBadgeHud);
         tituloMision.replaceWith(cabecera);
-        cabecera.append(tituloMision, elMapaBadgeHud);
+        cabecera.append(tituloMision, wrapBadge);
       }
       const filaTelemetria = document.createElement('div');
       filaTelemetria.className = 'ra-fila-telemetria';
@@ -4181,7 +5239,8 @@ export function crearInterfaz(opciones = {}) {
       const bloqueEco = document.createElement('div');
       bloqueEco.className = 'ra-bloque-economia-hud';
       const labelEco = document.createElement('span');
-      labelEco.append(construirIconoToyBoxSVG('moneda'), ' Saldo');
+      labelEco.className = 'ra-inline-label';
+      labelEco.append(crearSpriteUI('hud', 'dinero', { className: 'ra-sprite-hud' }) || construirIconoToyBoxSVG('moneda'), ' Saldo');
       elDineroHud = document.createElement('strong');
       elDineroHud.id = 'hud-dinero';
       elDineroHud.textContent = 'S/ 50';
@@ -4191,11 +5250,15 @@ export function crearInterfaz(opciones = {}) {
       elTemporizadorBloque = document.createElement('div');
       elTemporizadorBloque.className = 'ra-bloque-temporizador';
       elTemporizadorBloque.id = 'hud-temporizador-paquete';
+      const wrapTempEtq = document.createElement('span');
+      wrapTempEtq.className = 'ra-inline-label';
+      const iconoReloj = crearSpriteUI('hud', 'reloj', { className: 'ra-sprite-hud' }) || construirIconoToyBoxSVG('reloj');
       elTemporizadorEtiqueta = document.createElement('span');
-      elTemporizadorEtiqueta.append(construirIconoToyBoxSVG('reloj'), ' Paquete 1');
+      elTemporizadorEtiqueta.textContent = 'Paquete 1';
+      wrapTempEtq.append(iconoReloj, elTemporizadorEtiqueta);
       elTemporizadorValor = document.createElement('strong');
       elTemporizadorValor.textContent = '42.0s';
-      elTemporizadorBloque.append(elTemporizadorEtiqueta, elTemporizadorValor);
+      elTemporizadorBloque.append(wrapTempEtq, elTemporizadorValor);
       tarjetaMision.appendChild(elTemporizadorBloque);
 
       elCargaHudBloque = document.createElement('div');
@@ -4206,11 +5269,15 @@ export function crearInterfaz(opciones = {}) {
       filaCargaTop.style.justifyContent = 'space-between';
       filaCargaTop.style.alignItems = 'center';
       filaCargaTop.style.width = '100%';
+      const wrapCargaEtq = document.createElement('span');
+      wrapCargaEtq.className = 'ra-inline-label';
+      elCargaHudIcono = crearSpriteUI('hud', 'cajas', { className: 'ra-sprite-hud' });
       elCargaHudEtiqueta = document.createElement('span');
-      elCargaHudEtiqueta.append(construirIconoToyBoxSVG('carga'), ' Carga: FRAGILE');
+      elCargaHudEtiqueta.textContent = 'Carga: FRAGILE';
+      wrapCargaEtq.append(elCargaHudIcono || construirIconoToyBoxSVG('carga'), elCargaHudEtiqueta);
       elCargaHudValor = document.createElement('strong');
       elCargaHudValor.textContent = 'Escudo 0';
-      filaCargaTop.append(elCargaHudEtiqueta, elCargaHudValor);
+      filaCargaTop.append(wrapCargaEtq, elCargaHudValor);
       const pistaCarga = document.createElement('div');
       pistaCarga.className = 'ra-medidor-carga-pista';
       elMedidorCargaRelleno = document.createElement('div');
@@ -4221,15 +5288,17 @@ export function crearInterfaz(opciones = {}) {
       elCargaHudBloque.style.alignItems = 'stretch';
       elCargaHudBloque.append(filaCargaTop, pistaCarga);
       tarjetaMision.appendChild(elCargaHudBloque);
+    }
 
-      if (!document.getElementById('hud-badge-slowmo') && document.body) {
-        elBadgeSlowMo = document.createElement('div');
-        elBadgeSlowMo.id = 'hud-badge-slowmo';
-        elBadgeSlowMo.className = 'ra-badge-slowmo';
-        elBadgeSlowMo.textContent = 'SLOW-MO 0.35x';
-        elBadgeSlowMo.hidden = true;
-        document.body.appendChild(elBadgeSlowMo);
-      }
+    if (!document.getElementById('hud-badge-slowmo') && document.body) {
+      elBadgeSlowMo = document.createElement('div');
+      elBadgeSlowMo.id = 'hud-badge-slowmo';
+      elBadgeSlowMo.className = 'ra-badge-slowmo';
+      elBadgeSlowMo.textContent = 'SLOW-MO 0.35x';
+      elBadgeSlowMo.hidden = true;
+      document.body.appendChild(elBadgeSlowMo);
+    } else if (document.getElementById('hud-badge-slowmo')) {
+      elBadgeSlowMo = document.getElementById('hud-badge-slowmo');
     }
 
     const tarjetaVelocidad = elVelocimetro ? elVelocimetro.closest('.tarjeta') : null;
@@ -4267,23 +5336,11 @@ export function crearInterfaz(opciones = {}) {
       botonMenuHud.type = 'button';
       botonMenuHud.id = 'boton-menu-hud';
       botonMenuHud.textContent = 'Mapas';
-      botonMenuHud.addEventListener('click', () => {
-        botonMenuHud.blur();
-        if (alVolverMenu) {
-          alVolverMenu();
-        } else {
-          ejecutarReinicio(true, mapaSeleccionado);
-        }
-      });
 
       botonAudioHud = document.createElement('button');
       botonAudioHud.type = 'button';
       botonAudioHud.id = 'boton-audio-hud';
       botonAudioHud.textContent = 'Audio';
-      botonAudioHud.addEventListener('click', () => {
-        botonAudioHud.blur();
-        alternarSonidoUI();
-      });
 
       filaBotones.append(botonMenuHud, botonAudioHud);
 
@@ -4301,7 +5358,8 @@ export function crearInterfaz(opciones = {}) {
       const cabTurbo = document.createElement('div');
       cabTurbo.className = 'ra-turbo-cabecera';
       const labelTurbo = document.createElement('span');
-      labelTurbo.append(construirIconoToyBoxSVG('nitro'), ' Turbo (Shift)');
+      labelTurbo.className = 'ra-inline-label';
+      labelTurbo.append(crearSpriteUI('hud', 'nitro', { className: 'ra-sprite-hud' }) || construirIconoToyBoxSVG('nitro'), ' Turbo (Shift)');
       elTurboTexto = document.createElement('strong');
       elTurboTexto.id = 'texto-turbo';
       elTurboTexto.textContent = '100%';
@@ -4317,6 +5375,198 @@ export function crearInterfaz(opciones = {}) {
       bloqueTurbo.append(cabTurbo, pistaTurbo);
       panelVel.append(filaSup, bloqueTurbo);
       tarjetaVelocidad.replaceChildren(panelVel);
+    } else if (tarjetaVelocidad) {
+      botonMenuHud = document.getElementById('boton-menu-hud');
+      botonAudioHud = document.getElementById('boton-audio-hud');
+      elDialVelocidad = document.getElementById('dial-velocidad');
+      elTurboTexto = document.getElementById('texto-turbo');
+      elTurboRelleno = document.getElementById('barra-turbo-relleno');
+      elCamaraTexto = document.getElementById('hud-modo-camara');
+    }
+
+    if (botonMenuHud) {
+      registrarListenerInterfaz(botonMenuHud, 'click', () => {
+        botonMenuHud.blur();
+        if (alVolverMenu) {
+          alVolverMenu();
+        } else {
+          ejecutarReinicio(true, mapaSeleccionado);
+        }
+      });
+    }
+    if (botonAudioHud) {
+      registrarListenerInterfaz(botonAudioHud, 'click', () => {
+        botonAudioHud.blur();
+        alternarSonidoUI();
+      });
+    }
+
+    if (tarjetaVelocidad && !document.getElementById('hud-telemetria-andina')) {
+      const gridAndino = document.createElement('div');
+      gridAndino.className = 'ra-telemetria-andina-grid';
+      gridAndino.id = 'hud-telemetria-andina';
+
+      elFrenosBloque = document.createElement('div');
+      elFrenosBloque.className = 'ra-bloque-telemetria-andina';
+      elFrenosBloque.id = 'hud-telemetria-frenos';
+      elFrenosBloque.dataset.alerta = 'normal';
+      const filaFrenos = document.createElement('div');
+      filaFrenos.className = 'ra-telemetria-fila';
+      const wrapFrenosVal = document.createElement('span');
+      wrapFrenosVal.className = 'ra-inline-label';
+      const iconoFrenos = crearSpriteUI('hud', 'frenosCalientes', { className: 'ra-sprite-hud' });
+      elFrenosValor = document.createElement('strong');
+      elFrenosValor.id = 'hud-frenos-temp';
+      elFrenosValor.textContent = 'FRENOS 45°C';
+      if (iconoFrenos) wrapFrenosVal.append(iconoFrenos, elFrenosValor);
+      else wrapFrenosVal.appendChild(elFrenosValor);
+      elFrenosEstado = document.createElement('span');
+      elFrenosEstado.className = 'ra-chip-estado';
+      elFrenosEstado.id = 'hud-frenos-estado';
+      elFrenosEstado.textContent = 'ÓPTIMO';
+      filaFrenos.append(wrapFrenosVal, elFrenosEstado);
+      const pistaFrenos = document.createElement('div');
+      pistaFrenos.className = 'ra-barra-retro-pista ra-barra-frenos-pista';
+      elFrenosBarra = document.createElement('div');
+      elFrenosBarra.className = 'ra-barra-retro-relleno';
+      elFrenosBarra.id = 'hud-frenos-barra';
+      elFrenosBarra.style.width = '6%';
+      pistaFrenos.appendChild(elFrenosBarra);
+      elFrenosSub = document.createElement('div');
+      elFrenosSub.className = 'ra-telemetria-sub';
+      elFrenosSub.id = 'hud-frenos-sub';
+      elFrenosSub.textContent = 'Freno Motor [B]: OFF · Rec M3';
+      elFrenosBloque.append(filaFrenos, pistaFrenos, elFrenosSub);
+
+      elAltitudBloque = document.createElement('div');
+      elAltitudBloque.className = 'ra-bloque-telemetria-andina';
+      elAltitudBloque.id = 'hud-telemetria-altitud';
+      elAltitudBloque.dataset.alerta = 'normal';
+      const filaAlt = document.createElement('div');
+      filaAlt.className = 'ra-telemetria-fila';
+      const wrapAltVal = document.createElement('span');
+      wrapAltVal.className = 'ra-inline-label';
+      const iconoSoroche = crearSpriteUI('hud', 'soroche', { className: 'ra-sprite-hud' });
+      elAltitudValor = document.createElement('strong');
+      elAltitudValor.id = 'hud-altitud-msnm';
+      elAltitudValor.textContent = 'ALT 3350 msnm';
+      if (iconoSoroche) wrapAltVal.append(iconoSoroche, elAltitudValor);
+      else wrapAltVal.appendChild(elAltitudValor);
+      elAltitudEstado = document.createElement('span');
+      elAltitudEstado.className = 'ra-chip-estado';
+      elAltitudEstado.id = 'hud-altitud-estado';
+      elAltitudEstado.textContent = 'QUECHUA';
+      filaAlt.append(wrapAltVal, elAltitudEstado);
+      const pistaAlt = document.createElement('div');
+      pistaAlt.className = 'ra-barra-retro-pista';
+      elAltitudBarra = document.createElement('div');
+      elAltitudBarra.className = 'ra-barra-retro-relleno';
+      elAltitudBarra.dataset.modo = 'altitud';
+      elAltitudBarra.id = 'hud-altitud-barra';
+      elAltitudBarra.style.width = '100%';
+      pistaAlt.appendChild(elAltitudBarra);
+      elAltitudSub = document.createElement('div');
+      elAltitudSub.className = 'ra-telemetria-sub';
+      elAltitudSub.id = 'hud-altitud-sub';
+      elAltitudSub.textContent = 'Potencia 100% · Sin soroche';
+      elAltitudBloque.append(filaAlt, pistaAlt, elAltitudSub);
+
+      gridAndino.append(elFrenosBloque, elAltitudBloque);
+      const panelVelExistente = tarjetaVelocidad.querySelector('.ra-panel-velocidad');
+      if (panelVelExistente) {
+        panelVelExistente.appendChild(gridAndino);
+      } else {
+        tarjetaVelocidad.appendChild(gridAndino);
+      }
+    }
+
+    const hudInferior = document.querySelector('.hud-inferior');
+    if (hudInferior && !document.getElementById('hud-radio-andina')) {
+      elRadioDeck = document.createElement('section');
+      elRadioDeck.className = 'ra-radio-andina-deck';
+      elRadioDeck.id = 'hud-radio-andina';
+      elRadioDeck.dataset.encendida = 'true';
+      elRadioDeck.dataset.paranormal = 'false';
+      elRadioDeck.setAttribute('aria-label', 'Radio Andina AM');
+
+      const cabRadio = document.createElement('div');
+      cabRadio.className = 'ra-radio-cabecera';
+
+      const titRadio = document.createElement('div');
+      titRadio.className = 'ra-radio-titulo';
+      const retratoLocutor = crearSpriteUI('personajes', 'radioLocutor', {
+        className: 'ra-radio-locutor',
+        alt: 'Locutor Radio Cumbre AM',
+        ariaHidden: false
+      });
+      const ledRadio = document.createElement('span');
+      ledRadio.className = 'ra-radio-led';
+      ledRadio.setAttribute('aria-hidden', 'true');
+      elRadioEstacion = document.createElement('span');
+      elRadioEstacion.id = 'hud-radio-estacion';
+      elRadioEstacion.textContent = '890 AM · RADIO CUMBRE AM';
+      if (retratoLocutor) {
+        titRadio.append(retratoLocutor, ledRadio, elRadioEstacion);
+      } else {
+        titRadio.append(ledRadio, elRadioEstacion);
+      }
+
+      const accRadio = document.createElement('div');
+      accRadio.className = 'ra-radio-acciones';
+
+      botonSintonizarRadio = document.createElement('button');
+      botonSintonizarRadio.type = 'button';
+      botonSintonizarRadio.id = 'boton-sintonizar-radio';
+      botonSintonizarRadio.textContent = 'T · Dial';
+
+      botonToggleRadio = document.createElement('button');
+      botonToggleRadio.type = 'button';
+      botonToggleRadio.id = 'boton-toggle-radio';
+      botonToggleRadio.textContent = 'ON';
+      botonToggleRadio.setAttribute('aria-pressed', 'true');
+
+      accRadio.append(botonSintonizarRadio, botonToggleRadio);
+      cabRadio.append(titRadio, accRadio);
+
+      const metaRadio = document.createElement('div');
+      metaRadio.className = 'ra-radio-meta';
+      elRadioSenal = document.createElement('span');
+      elRadioSenal.id = 'hud-radio-senal';
+      elRadioSenal.textContent = 'Señal 100% · AM';
+      metaRadio.appendChild(elRadioSenal);
+
+      elRadioBoletin = document.createElement('p');
+      elRadioBoletin.className = 'ra-radio-boletin';
+      elRadioBoletin.id = 'hud-radio-boletin';
+      elRadioBoletin.textContent = 'En sintonía · Música y reportes de la cordillera';
+
+      elRadioDeck.append(cabRadio, metaRadio, elRadioBoletin);
+      const barraControlesInf = hudInferior.querySelector('.controles');
+      if (barraControlesInf) {
+        hudInferior.insertBefore(elRadioDeck, barraControlesInf);
+      } else {
+        hudInferior.appendChild(elRadioDeck);
+      }
+    } else if (document.getElementById('hud-radio-andina')) {
+      elRadioDeck = document.getElementById('hud-radio-andina');
+      elRadioEstacion = document.getElementById('hud-radio-estacion');
+      elRadioSenal = document.getElementById('hud-radio-senal');
+      elRadioBoletin = document.getElementById('hud-radio-boletin');
+      botonSintonizarRadio = document.getElementById('boton-sintonizar-radio');
+      botonToggleRadio = document.getElementById('boton-toggle-radio');
+    }
+
+    if (botonSintonizarRadio) {
+      registrarListenerInterfaz(botonSintonizarRadio, 'click', () => {
+        botonSintonizarRadio.blur();
+        sintonizarSiguienteRadioUI();
+      });
+    }
+    if (botonToggleRadio) {
+      registrarListenerInterfaz(botonToggleRadio, 'click', () => {
+        botonToggleRadio.blur();
+        alternarRadioUI();
+      });
     }
 
     const barraControles = document.querySelector('.hud-inferior .controles');
@@ -4334,18 +5584,6 @@ export function crearInterfaz(opciones = {}) {
       }
       barraControles.replaceChildren(...nodos);
     }
-  }
-
-  for (const dialogo of [elPanelInicio, elPanelFinal]) {
-    if (!dialogo || typeof dialogo.addEventListener !== 'function') {
-      continue;
-    }
-    dialogo.addEventListener('cancel', evento => {
-      evento.preventDefault();
-    });
-    dialogo.addEventListener('close', () => {
-      dialogo.returnValue = '';
-    });
   }
 
   function actualizarAvisoPuntero() {
@@ -4451,7 +5689,8 @@ export function crearInterfaz(opciones = {}) {
   }
 
   function alternarModoTrailer(forzar) {
-    const activarSiguiente = typeof forzar === 'boolean' ? forzar : !camaraTrailer.estaActivo();
+    const previo = camaraTrailer.estaActivo();
+    const activarSiguiente = typeof forzar === 'boolean' ? forzar : !previo;
     if (activarSiguiente) {
       camaraTrailer.activar(ultimoEstadoVehiculo);
     } else {
@@ -4460,6 +5699,9 @@ export function crearInterfaz(opciones = {}) {
     const activo = camaraTrailer.estaActivo();
     if (typeof document !== 'undefined' && document.body) {
       document.body.dataset.modoTrailer = String(activo);
+    }
+    if (activo !== previo && typeof reproducirWhooshTrailer === 'function') {
+      reproducirWhooshTrailer();
     }
     actualizarAvisoPuntero();
     anunciarTexto(activo ? 'Cámara de tráiler activada. HUD oculto.' : 'Cámara de tráiler desactivada. HUD visible.');
@@ -4612,6 +5854,18 @@ export function crearInterfaz(opciones = {}) {
       });
 
       acciones.append(botonReanudarPausa, botonReiniciarPausa, botonMenuPausa);
+      if (alVolverMenuRanuras) {
+        const botonRanurasPausa = document.createElement('button');
+        botonRanurasPausa.type = 'button';
+        botonRanurasPausa.id = 'boton-ranuras-pausa';
+        botonRanurasPausa.className = 'ra-boton-secundario';
+        botonRanurasPausa.textContent = 'Menú Ranuras (3)';
+        botonRanurasPausa.addEventListener('click', () => {
+          ocultarPausa(false);
+          alVolverMenuRanuras();
+        });
+        acciones.appendChild(botonRanurasPausa);
+      }
       contenido.append(titulo, texto, acciones);
       elPanelPausa.appendChild(contenido);
       elPanelPausa.addEventListener('cancel', evento => {
@@ -4688,9 +5942,17 @@ export function crearInterfaz(opciones = {}) {
       elAlertaRadar.id = 'alerta-radar-transito';
       elAlertaRadar.className = 'ra-alerta-radar';
       elAlertaRadar.hidden = true;
+      const iconoRadarPolicia = crearSpriteUI('hud', 'radarPolicia', { className: 'ra-sprite-hud' });
+      elAlertaRadarTexto = document.createElement('span');
+      if (iconoRadarPolicia) {
+        elAlertaRadar.append(iconoRadarPolicia, elAlertaRadarTexto);
+      } else {
+        elAlertaRadar.appendChild(elAlertaRadarTexto);
+      }
       document.body.appendChild(elAlertaRadar);
     } else {
       elAlertaRadar = document.getElementById('alerta-radar-transito');
+      elAlertaRadarTexto = elAlertaRadar.querySelector('span');
     }
 
     if (!document.getElementById('flash-sirena-multa')) {
@@ -4707,9 +5969,21 @@ export function crearInterfaz(opciones = {}) {
       elBoletaMulta.id = 'boleta-multa-ruta';
       elBoletaMulta.className = 'ra-boleta-multa';
       elBoletaMulta.hidden = true;
+      const retratoPolicia = crearSpriteUI('personajes', 'policiaTransito', {
+        className: 'ra-boleta-policia',
+        alt: 'Policía de tránsito',
+        ariaHidden: false
+      });
+      const textosBoleta = document.createElement('div');
+      textosBoleta.className = 'ra-boleta-textos';
       elBoletaTitulo = document.createElement('strong');
       elBoletaDetalle = document.createElement('span');
-      elBoletaMulta.append(elBoletaTitulo, elBoletaDetalle);
+      textosBoleta.append(elBoletaTitulo, elBoletaDetalle);
+      if (retratoPolicia) {
+        elBoletaMulta.append(retratoPolicia, textosBoleta);
+      } else {
+        elBoletaMulta.appendChild(textosBoleta);
+      }
       document.body.appendChild(elBoletaMulta);
     } else {
       elBoletaMulta = document.getElementById('boleta-multa-ruta');
@@ -4722,17 +5996,33 @@ export function crearInterfaz(opciones = {}) {
       elPopupLogro.id = 'popup-logro-steam';
       elPopupLogro.className = 'ra-logro-popup';
       elPopupLogro.hidden = true;
+      elPopupLogroIcono = crearSpriteUI('logros', 'primer-sueldo', {
+        className: 'ra-logro-popup-icono',
+        alt: 'Emblema de logro',
+        ariaHidden: false
+      });
+      if (elPopupLogroIcono) {
+        elPopupLogroIcono.id = 'popup-logro-icono';
+      }
+      const textosLogro = document.createElement('div');
+      textosLogro.className = 'ra-logro-popup-textos';
       const etq = document.createElement('span');
       etq.className = 'ra-logro-popup-etiqueta';
-      etq.textContent = '🏆 LOGRO DESBLOQUEADO';
+      etq.textContent = 'LOGRO DESBLOQUEADO';
       elPopupLogroTitulo = document.createElement('strong');
       elPopupLogroDesc = document.createElement('span');
-      elPopupLogro.append(etq, elPopupLogroTitulo, elPopupLogroDesc);
+      textosLogro.append(etq, elPopupLogroTitulo, elPopupLogroDesc);
+      if (elPopupLogroIcono) {
+        elPopupLogro.append(elPopupLogroIcono, textosLogro);
+      } else {
+        elPopupLogro.appendChild(textosLogro);
+      }
       document.body.appendChild(elPopupLogro);
     } else {
       elPopupLogro = document.getElementById('popup-logro-steam');
+      elPopupLogroIcono = document.getElementById('popup-logro-icono');
       elPopupLogroTitulo = elPopupLogro.querySelector('strong');
-      elPopupLogroDesc = elPopupLogro.querySelector('span:last-child');
+      elPopupLogroDesc = elPopupLogro.querySelector('.ra-logro-popup-textos span:last-child') || elPopupLogro.querySelector('span:last-child');
     }
 
     if (!document.getElementById('popup-flotante-centro')) {
@@ -4760,7 +6050,17 @@ export function crearInterfaz(opciones = {}) {
 
       const retrato = document.createElement('div');
       retrato.className = 'ra-walkie-retrato';
-      retrato.appendChild(construirRetratoDonRogelioSVG());
+      elWalkieRetratoImg = crearSpriteUI('retratos', 'normal', {
+        className: 'ra-walkie-retrato-img',
+        alt: 'Don Rogelio en el Walkie-Talkie',
+        ariaHidden: false
+      });
+      if (elWalkieRetratoImg) {
+        elWalkieRetratoImg.id = 'walkie-retrato-img';
+        retrato.appendChild(elWalkieRetratoImg);
+      } else {
+        retrato.appendChild(construirRetratoDonRogelioSVG());
+      }
 
       const cuerpo = document.createElement('div');
       cuerpo.className = 'ra-walkie-cuerpo';
@@ -4784,6 +6084,7 @@ export function crearInterfaz(opciones = {}) {
     } else {
       elWalkieContenedor = document.getElementById('walkie-talkie-rogelio');
       elWalkieTexto = document.getElementById('walkie-talkie-texto');
+      elWalkieRetratoImg = document.getElementById('walkie-retrato-img');
     }
 
     if (!document.getElementById('minimapa-radar-circular')) {
@@ -4799,11 +6100,20 @@ export function crearInterfaz(opciones = {}) {
       elRadarCanvas.height = 160;
       elRadarCanvas.setAttribute('aria-hidden', 'true');
 
+      const marcoRadar = crearSpriteUI('hud', 'radarMarco', {
+        className: 'ra-radar-marco-img',
+        alt: ''
+      });
+
       const etqRadar = document.createElement('span');
       etqRadar.className = 'ra-radar-etiqueta';
       etqRadar.textContent = 'RADAR';
 
-      elRadarContenedor.append(elRadarCanvas, etqRadar);
+      if (marcoRadar) {
+        elRadarContenedor.append(elRadarCanvas, marcoRadar, etqRadar);
+      } else {
+        elRadarContenedor.append(elRadarCanvas, etqRadar);
+      }
       document.body.appendChild(elRadarContenedor);
     } else {
       elRadarContenedor = document.getElementById('minimapa-radar-circular');
@@ -4887,7 +6197,16 @@ export function crearInterfaz(opciones = {}) {
     const opts = opcionesWalkie && typeof opcionesWalkie === 'object' ? opcionesWalkie : {};
     const canal = typeof opts.canal === 'string' && opts.canal ? opts.canal : 'CH-01 · DON ROGELIO';
     const duracionMs = esNumeroValido(opts.duracionMs) && opts.duracionMs > 400 ? opts.duracionMs : 4200;
-    estadoWalkieActual = { transmitiendo: true, mensaje: texto, canal };
+    const textoEval = `${canal} ${texto}`.toLowerCase();
+    const estadoRetrato =
+      opts.retrato && RUTAS_ASSETS_UI.retratos[opts.retrato]
+        ? opts.retrato
+        : /multa|tránsito|transito|polic|radar|sirena/.test(textoEval)
+          ? 'multa'
+          : /alerta|peligro|huaico|sismo|hielo|freno|soroche|tren|cuidado|lava|ráfaga|rafaga|clima/.test(textoEval)
+            ? 'alerta'
+            : 'normal';
+    estadoWalkieActual = { transmitiendo: true, mensaje: texto, canal, retrato: estadoRetrato };
     if (opts.silencioso !== true && typeof reproducirRogerBeepWalkie === 'function') {
       reproducirRogerBeepWalkie(Math.min(720, Math.max(280, texto.length * 10)));
     }
@@ -4895,6 +6214,10 @@ export function crearInterfaz(opciones = {}) {
     if (elWalkieContenedor) {
       elWalkieContenedor.hidden = false;
       elWalkieContenedor.dataset.transmitiendo = 'true';
+      elWalkieContenedor.dataset.retrato = estadoRetrato;
+      if (elWalkieRetratoImg) {
+        elWalkieRetratoImg.src = RUTAS_ASSETS_UI.retratos[estadoRetrato];
+      }
       if (elWalkieCanal) {
         elWalkieCanal.textContent = canal;
       }
@@ -5120,6 +6443,12 @@ export function crearInterfaz(opciones = {}) {
         }
       });
     }
+    if (elWalkieRetratoImg) {
+      elWalkieRetratoImg.src = RUTAS_ASSETS_UI.retratos.multa;
+    }
+    if (elWalkieContenedor) {
+      elWalkieContenedor.dataset.retrato = 'multa';
+    }
     if (elBoletaMulta && elBoletaTitulo && elBoletaDetalle) {
       elBoletaTitulo.textContent = `-S/ ${multa.monto} · ${multa.titulo || 'MULTA DE TRÁNSITO'}`;
       elBoletaDetalle.textContent = `Saldo restante: S/ ${multa.dineroRestante ?? 0}`;
@@ -5149,6 +6478,11 @@ export function crearInterfaz(opciones = {}) {
     const logro = colaPopupsLogros.shift();
     logroActivoPopup = logro;
     if (elPopupLogro && elPopupLogroTitulo && elPopupLogroDesc) {
+      if (elPopupLogroIcono) {
+        const rutaLogro = (logro.id && RUTAS_ASSETS_UI.logros[logro.id]) || RUTAS_ASSETS_UI.logros['primer-sueldo'];
+        elPopupLogroIcono.src = rutaLogro;
+        elPopupLogroIcono.alt = logro.titulo;
+      }
       elPopupLogroTitulo.textContent = logro.titulo;
       elPopupLogroDesc.textContent = logro.descripcion;
       elPopupLogro.hidden = false;
@@ -5196,7 +6530,14 @@ export function crearInterfaz(opciones = {}) {
       elTarjetaCarga.style.setProperty('--ra-carga-gradiente', info.gradiente || 'linear-gradient(135deg, #2d8be8 0%, #f59e0b 100%)');
     }
     if (elIconoCarga && typeof document !== 'undefined') {
-      elIconoCarga.replaceChildren(construirIconoBiomaSVG(info.id));
+      const iconoMapaImg = crearSpriteUI('mapas', `${info.id}_icono`, {
+        alt: info.nombre,
+        ariaHidden: false
+      }) || crearSpriteUI('mapas', info.id, {
+        alt: info.nombre,
+        ariaHidden: false
+      });
+      elIconoCarga.replaceChildren(iconoMapaImg || construirIconoBiomaSVG(info.id));
     }
     if (elTituloCarga) {
       elTituloCarga.textContent = info.nombre;
@@ -5358,30 +6699,445 @@ export function crearInterfaz(opciones = {}) {
     camaraTrailer.procesarRueda(evento.deltaY);
   }
 
-  montarMenuSteam();
-  montarPanelFinal();
-  montarExtensionesHud();
-  montarOverlayCargaYPausa();
-  actualizarEtiquetasAudio();
+  function actualizarIndicadoresAndinos(datos = {}) {
+    const veh = datos.vehiculo || ultimoEstadoVehiculo || {};
+    const frenosDatos = veh.frenos || {};
+    const tempC = esNumeroValido(veh.temperaturaFrenosC)
+      ? veh.temperaturaFrenosC
+      : esNumeroValido(frenosDatos.temperaturaC)
+        ? frenosDatos.temperaturaC
+        : 45;
+    const fadeFactor = esNumeroValido(veh.fadeFrenos)
+      ? veh.fadeFrenos
+      : esNumeroValido(frenosDatos.fadeFactor)
+        ? frenosDatos.fadeFactor
+        : 0;
+    const frenosFallados = Boolean(veh.frenosFallados || frenosDatos.failed);
+    const engineBrakeStage = esNumeroValido(veh.frenoMotorEtapa)
+      ? veh.frenoMotorEtapa
+      : esNumeroValido(frenosDatos.engineBrakeStage)
+        ? frenosDatos.engineBrakeStage
+        : 0;
+    const marchaRec = esNumeroValido(veh.marchaRecomendada)
+      ? veh.marchaRecomendada
+      : esNumeroValido(frenosDatos.marchaRecomendada)
+        ? frenosDatos.marchaRecomendada
+        : 3;
 
-  if (typeof document !== 'undefined') {
-    document.addEventListener('pointerlockchange', alCambiarPointerLockDom);
-  }
-  if (elLienzo && typeof elLienzo.addEventListener === 'function') {
-    elLienzo.addEventListener('click', alClicLienzo);
-  }
-  if (typeof window !== 'undefined') {
-    window.addEventListener('keydown', alPresionarTeclaInterfaz);
-    window.addEventListener('keyup', alSoltarTeclaInterfaz);
-    window.addEventListener('mousemove', alMoverRatonInterfaz);
-    window.addEventListener('wheel', alRuedaInterfaz, { passive: true });
+    const nivelAlertaFrenos = frenosFallados || tempC >= 560
+      ? 'falla'
+      : tempC >= 420 || fadeFactor >= 0.25
+        ? 'critico'
+        : tempC >= 240
+          ? 'caliente'
+          : 'normal';
+    const pctTemp = limitar(Math.round(((tempC - 35) / 585) * 100), 4, 100);
+    const etiquetaFrenos = nivelAlertaFrenos === 'falla'
+      ? 'FALLA'
+      : nivelAlertaFrenos === 'critico'
+        ? `FADE ${Math.round(fadeFactor * 100)}%`
+        : nivelAlertaFrenos === 'caliente'
+          ? 'CALIENTE'
+          : 'ÓPTIMO';
+
+    if (elFrenosBloque) {
+      elFrenosBloque.dataset.alerta = nivelAlertaFrenos;
+    }
+    if (elFrenosValor) {
+      elFrenosValor.textContent = `FRENOS ${Math.round(tempC)}°C`;
+    }
+    if (elFrenosEstado) {
+      elFrenosEstado.textContent = etiquetaFrenos;
+    }
+    if (elFrenosBarra) {
+      elFrenosBarra.style.width = `${pctTemp}%`;
+    }
+    if (elFrenosSub) {
+      const txtMotor = engineBrakeStage > 0 ? `E${engineBrakeStage}/3` : 'OFF';
+      elFrenosSub.textContent = `Motor [B]: ${txtMotor} · Rec M${marchaRec}`;
+    }
+
+    const sorocheDatos = veh.soroche || {};
+    const altitudMsnm = esNumeroValido(veh.altitudMsnm)
+      ? veh.altitudMsnm
+      : esNumeroValido(sorocheDatos.altitudMsnm)
+        ? sorocheDatos.altitudMsnm
+        : 3350;
+    const bandaAltitud = typeof veh.bandaAltitud === 'string' && veh.bandaAltitud
+      ? veh.bandaAltitud
+      : typeof sorocheDatos.bandaAltitud === 'string' && sorocheDatos.bandaAltitud
+        ? sorocheDatos.bandaAltitud
+        : 'Quechua';
+    const sorocheActivo = Boolean(veh.sorocheActivo || sorocheDatos.sorocheActivo || altitudMsnm >= 4000);
+    const powerMultiplier = esNumeroValido(veh.factorPotenciaAltitud)
+      ? veh.factorPotenciaAltitud
+      : esNumeroValido(sorocheDatos.powerMultiplier)
+        ? sorocheDatos.powerMultiplier
+        : 1;
+    const misfireActive = Boolean(sorocheDatos.misfireActive);
+    const pctPotencia = limitar(Math.round(powerMultiplier * 100), 15, 130);
+    const alertaAltitud = misfireActive ? 'falla' : sorocheActivo ? 'soroche' : altitudMsnm >= 3600 ? 'caliente' : 'normal';
+
+    if (elAltitudBloque) {
+      elAltitudBloque.dataset.alerta = alertaAltitud;
+    }
+    if (elAltitudValor) {
+      elAltitudValor.textContent = `ALT ${Math.round(altitudMsnm)} msnm`;
+    }
+    if (elAltitudEstado) {
+      elAltitudEstado.textContent = misfireActive ? 'MISFIRE' : sorocheActivo ? 'SOROCHE' : bandaAltitud.toUpperCase();
+    }
+    if (elAltitudBarra) {
+      elAltitudBarra.style.width = `${limitar(pctPotencia, 0, 100)}%`;
+    }
+    if (elAltitudSub) {
+      elAltitudSub.textContent = sorocheActivo
+        ? `Potencia ${pctPotencia}% · ¡Altura extrema!`
+        : `Potencia ${pctPotencia}% · ${bandaAltitud}`;
+    }
+
+    const evState = datos.eventosAndinos || (typeof obtenerEstadoEventosAndinos === 'function' ? obtenerEstadoEventosAndinos() : null);
+    const quimica = datos.quimicaCarga || (typeof obtenerResumenMecanicasAndinas === 'function' ? obtenerResumenMecanicasAndinas().quimicaCarga : null);
+    let eventoActivo = false;
+    let eventoTipo = null;
+    let eventoTitulo = 'EVENTOS · RUTA DESPEJADA';
+    let eventoDetalle = 'Sin alertas activas en la cordillera.';
+    let eventoRestante = 0;
+
+    if (evState && evState.active && evState.activeEvent) {
+      const ev = evState.activeEvent;
+      eventoActivo = true;
+      eventoTipo = ev.type || 'evento';
+      eventoRestante = esNumeroValido(ev.remainingSec) ? Math.max(0, ev.remainingSec) : 0;
+      const etiqueta = resolverEtiquetaEventoAndino(eventoTipo);
+      eventoTitulo = `⚠ ${etiqueta} · ${eventoRestante.toFixed(1)}s`;
+      const agarrePct = evState.effects && esNumeroValido(evState.effects.frictionMultiplier)
+        ? Math.round(evState.effects.frictionMultiplier * 100)
+        : 100;
+      eventoDetalle = ev.alertaTexto || (eventoTipo === 'cruce_alpacas'
+        ? 'Toca bocina [H] para despejar la vía.'
+        : `Agarre ${agarrePct}% · Mantén el control en la ruta.`);
+      const claveAnuncio = `${ev.id || eventoTipo}`;
+      if (claveAnuncio !== ultimoEventoAnunciadoClave) {
+        ultimoEventoAnunciadoClave = claveAnuncio;
+        anunciarTexto(`Evento andino activo: ${etiqueta}. ${eventoDetalle}`);
+      }
+    } else if (quimica && (quimica.chickensInCabin > 0 || quimica.petrifiedCount > 0)) {
+      eventoActivo = true;
+      eventoTipo = 'quimica_carga';
+      eventoTitulo = '⚠ ALERTA DE CARGA QUÍMICA';
+      eventoDetalle = quimica.chickensInCabin > 0
+        ? `${quimica.chickensInCabin} gallinas en cabina reducen visibilidad.`
+        : `${quimica.petrifiedCount} saco(s) de cemento petrificado(s) por lluvia.`;
+    } else {
+      ultimoEventoAnunciadoClave = '';
+    }
+
+    if (elEventoBanner) {
+      elEventoBanner.dataset.activo = String(eventoActivo);
+      elEventoBanner.dataset.tipo = eventoTipo || 'ninguno';
+    }
+    if (elEventoTitulo) {
+      elEventoTitulo.textContent = eventoTitulo;
+    }
+    if (elEventoDetalle) {
+      elEventoDetalle.textContent = eventoDetalle;
+    }
+
+    const radioState = datos.radioAndina || (typeof obtenerEstadoRadioAndina === 'function' ? obtenerEstadoRadioAndina() : null);
+    const cumbre = (radioState && radioState.cumbreAM) || {};
+    const para = (radioState && radioState.paranormal) || {};
+    const encendida = typeof cumbre.poweredOn === 'boolean' ? cumbre.poweredOn : true;
+    const freqKhz = esNumeroValido(cumbre.frequencyKhz) ? Math.round(cumbre.frequencyKhz) : 890;
+    const emisora = typeof cumbre.stationName === 'string' && cumbre.stationName ? cumbre.stationName : 'Radio Cumbre AM';
+    const senal = esNumeroValido(cumbre.signalQuality) ? limitar(cumbre.signalQuality, 0, 1) : 1;
+    const paranormalActivo = Boolean(para.active);
+    let boletinTexto = 'En sintonía · Música y reportes de la cordillera';
+    if (paranormalActivo && para.activeEvent) {
+      boletinTexto = `⚡ 1313 AM · ${para.activeEvent.label || para.activeEvent.type}`;
+    } else if (!encendida) {
+      boletinTexto = 'RADIO APAGADA · Pulsa ON o [T] para sintonizar';
+    } else if (cumbre.currentBroadcast && cumbre.currentBroadcast.text) {
+      boletinTexto = cumbre.currentBroadcast.text;
+    } else if (senal < 0.3) {
+      boletinTexto = 'ESTÁTICA DE TÚNEL / ALTURA · Señal débil';
+    }
+
+    if (elRadioDeck) {
+      elRadioDeck.dataset.encendida = String(encendida);
+      elRadioDeck.dataset.paranormal = String(paranormalActivo);
+    }
+    if (elRadioEstacion) {
+      const nombreUpper = emisora.toUpperCase();
+      elRadioEstacion.textContent = nombreUpper.includes('AM') ? nombreUpper : `${freqKhz} AM · ${nombreUpper}`;
+    }
+    if (elRadioSenal) {
+      const etiquetaVentana = paranormalActivo ? 'ANOMALÍA 1313' : encendida ? 'AM ACTIVA' : 'APAGADA';
+      elRadioSenal.textContent = `Señal ${Math.round(senal * 100)}% · ${etiquetaVentana}`;
+    }
+    if (elRadioBoletin) {
+      elRadioBoletin.textContent = boletinTexto;
+    }
+    if (botonToggleRadio) {
+      botonToggleRadio.textContent = encendida ? 'ON' : 'OFF';
+      botonToggleRadio.setAttribute('aria-pressed', String(encendida));
+    }
+
+    ultimaTelemetriaAndina = {
+      frenos: {
+        temperaturaC: Number(tempC.toFixed(1)),
+        fadeFactor: Number(fadeFactor.toFixed(3)),
+        failed: frenosFallados,
+        engineBrakeStage,
+        marchaRecomendada: marchaRec,
+        nivelAlerta: nivelAlertaFrenos
+      },
+      altitud: {
+        altitudMsnm: Math.round(altitudMsnm),
+        bandaAltitud,
+        sorocheActivo,
+        powerMultiplier: Number(powerMultiplier.toFixed(3)),
+        misfireActive
+      },
+      eventoDinamico: {
+        activo: eventoActivo,
+        tipo: eventoTipo,
+        titulo: eventoTitulo,
+        restanteSeg: Number(eventoRestante.toFixed(1)),
+        alertaTexto: eventoDetalle
+      },
+      radioAndina: {
+        encendida,
+        emisora,
+        frecuenciaKhz: freqKhz,
+        senal: Number(senal.toFixed(2)),
+        boletin: boletinTexto,
+        paranormalActivo
+      }
+    };
+    return ultimaTelemetriaAndina;
   }
 
-  if (botonReiniciar) {
-    botonReiniciar.addEventListener('click', () => {
-      botonReiniciar.blur();
-      ejecutarReinicio(false, mapaSeleccionado);
-    });
+  function montarDOMGameplay(opcionesMontaje = {}) {
+    if (domGameplayMontado) {
+      return true;
+    }
+    asegurarEstilosUI();
+    montarMenuSteam();
+    montarPanelFinal();
+    montarExtensionesHud();
+    montarOverlayCargaYPausa();
+    actualizarEtiquetasAudio();
+
+    for (const dialogo of [elPanelInicio, elPanelFinal]) {
+      if (!dialogo || typeof dialogo.addEventListener !== 'function') {
+        continue;
+      }
+      registrarListenerInterfaz(dialogo, 'cancel', evento => {
+        evento.preventDefault();
+      });
+      registrarListenerInterfaz(dialogo, 'close', () => {
+        dialogo.returnValue = '';
+      });
+    }
+
+    if (typeof document !== 'undefined') {
+      registrarListenerInterfaz(document, 'pointerlockchange', alCambiarPointerLockDom);
+      const hudRaiz = document.querySelector('.hud');
+      if (hudRaiz && opcionesMontaje.ocultarHud !== true) {
+        hudRaiz.hidden = false;
+        hudRaiz.inert = false;
+      }
+    }
+    if (elLienzo && typeof elLienzo.addEventListener === 'function') {
+      registrarListenerInterfaz(elLienzo, 'click', alClicLienzo);
+    }
+    if (typeof window !== 'undefined') {
+      registrarListenerInterfaz(window, 'keydown', alPresionarTeclaInterfaz);
+      registrarListenerInterfaz(window, 'keyup', alSoltarTeclaInterfaz);
+      registrarListenerInterfaz(window, 'mousemove', alMoverRatonInterfaz);
+      registrarListenerInterfaz(window, 'wheel', alRuedaInterfaz, { passive: true });
+    }
+    if (botonReiniciar) {
+      registrarListenerInterfaz(botonReiniciar, 'click', () => {
+        botonReiniciar.blur();
+        ejecutarReinicio(false, mapaSeleccionado);
+      });
+    }
+
+    domGameplayMontado = true;
+    actualizarIndicadoresAndinos({});
+    actualizarAvisoPuntero();
+    return true;
+  }
+
+  function desmontarDOMGameplay() {
+    liberarPointerLock();
+    if (camaraTrailer.estaActivo()) {
+      alternarModoTrailer(false);
+    }
+    if (typeof clearTimeout === 'function') {
+      if (temporizadorBoleta) {
+        clearTimeout(temporizadorBoleta);
+        temporizadorBoleta = null;
+      }
+      if (temporizadorLogro) {
+        clearTimeout(temporizadorLogro);
+        temporizadorLogro = null;
+      }
+      if (temporizadorPopupFlotante) {
+        clearTimeout(temporizadorPopupFlotante);
+        temporizadorPopupFlotante = null;
+      }
+      if (temporizadorWalkie) {
+        clearTimeout(temporizadorWalkie);
+        temporizadorWalkie = null;
+      }
+    }
+    limpiarListenersInterfaz();
+    limpiarNotificaciones();
+    cerrarDialogoModal(elPanelInicio);
+    cerrarDialogoModal(elPanelFinal);
+    cerrarDialogoModal(elPanelPausa);
+    ocultarPantallaCarga();
+    partidaIniciada = false;
+    pausado = false;
+    enCinematica = false;
+    explorandoHub3D = false;
+    marcaTiempoAnterior = null;
+
+    const nodosBodyRemover = [
+      elAvisoPuntero,
+      elOverlayCarga,
+      elPanelPausa,
+      elBarraHubFlotante,
+      elOverlayCinematica,
+      elAlertaRadar,
+      elFlashSirena,
+      elBoletaMulta,
+      elPopupLogro,
+      elPopupFlotante,
+      elWalkieContenedor,
+      elRadarContenedor,
+      elClasificacionCarrera,
+      elHudJugador2,
+      elDivisorSplit,
+      elBadgeSlowMo
+    ];
+    for (const nodo of nodosBodyRemover) {
+      if (nodo && nodo.parentNode) {
+        nodo.parentNode.removeChild(nodo);
+      }
+    }
+
+    const nodosHudRemover = [
+      elColumnaCentroHud,
+      elRadioDeck,
+      typeof document !== 'undefined' ? document.getElementById('hud-telemetria-andina') : null
+    ];
+    for (const nodo of nodosHudRemover) {
+      if (nodo && nodo.parentNode) {
+        nodo.parentNode.removeChild(nodo);
+      }
+    }
+
+    if (elPanelInicio && typeof elPanelInicio.replaceChildren === 'function') {
+      elPanelInicio.replaceChildren();
+    }
+    if (elPanelFinal && typeof elPanelFinal.replaceChildren === 'function') {
+      elPanelFinal.replaceChildren();
+    }
+    if (typeof document !== 'undefined') {
+      const hudRaiz = document.querySelector('.hud');
+      if (hudRaiz) {
+        hudRaiz.hidden = true;
+        hudRaiz.inert = true;
+      }
+    }
+
+    elAvisoPuntero = null;
+    elOverlayCarga = null;
+    elTarjetaCarga = null;
+    elIconoCarga = null;
+    elTituloCarga = null;
+    elConsejoCarga = null;
+    elProgresoCarga = null;
+    elEtapaCarga = null;
+    elPorcentajeCarga = null;
+    elEstadoCargaVivo = null;
+    elPanelPausa = null;
+    botonReanudarPausa = null;
+    elBarraHubFlotante = null;
+    elOverlayCinematica = null;
+    elCineActo = null;
+    elCineSubtitulo = null;
+    elCineBarraRelleno = null;
+    elAlertaRadar = null;
+    elFlashSirena = null;
+    elBoletaMulta = null;
+    elBoletaTitulo = null;
+    elBoletaDetalle = null;
+    elPopupLogro = null;
+    elPopupLogroIcono = null;
+    elPopupLogroTitulo = null;
+    elPopupLogroDesc = null;
+    elAlertaRadarTexto = null;
+    elCargaHudIcono = null;
+    elClimaHudIcono = null;
+    elRetratoFinal = null;
+    elPopupFlotante = null;
+    elPopupFlotanteTitulo = null;
+    elPopupFlotanteSub = null;
+    elWalkieContenedor = null;
+    elWalkieRetratoImg = null;
+    elWalkieTexto = null;
+    elWalkieCanal = null;
+    elRadarContenedor = null;
+    elRadarCanvas = null;
+    elClasificacionCarrera = null;
+    elHudJugador2 = null;
+    elDivisorSplit = null;
+    elBadgeSlowMo = null;
+    elColumnaCentroHud = null;
+    elBrujulaEsfera = null;
+    elBrujulaFlecha = null;
+    elBrujulaObjetivo = null;
+    elBrujulaDistancia = null;
+    elBrujulaRumbo = null;
+    elEventoBanner = null;
+    elEventoTitulo = null;
+    elEventoDetalle = null;
+    elFrenosBloque = null;
+    elFrenosValor = null;
+    elFrenosEstado = null;
+    elFrenosBarra = null;
+    elFrenosSub = null;
+    elAltitudBloque = null;
+    elAltitudValor = null;
+    elAltitudEstado = null;
+    elAltitudBarra = null;
+    elAltitudSub = null;
+    elRadioDeck = null;
+    elRadioEstacion = null;
+    elRadioSenal = null;
+    elRadioBoletin = null;
+    botonSintonizarRadio = null;
+    botonToggleRadio = null;
+    tarjetasMapaNodos.clear();
+    domGameplayMontado = false;
+    return true;
+  }
+
+  function sincronizarEstadoFSM(estadoId) {
+    estadoFSMActual = estadoId || null;
+    if (estadoId === 'GAMEPLAY') {
+      return montarDOMGameplay();
+    }
+    return desmontarDOMGameplay();
+  }
+
+  if (montarInicialmente) {
+    montarDOMGameplay();
   }
 
   function anunciarTexto(mensaje) {
@@ -5440,6 +7196,8 @@ export function crearInterfaz(opciones = {}) {
     }
   }
 
+  const registroCooldownNotif = new Map();
+
   function notificar(mensaje, tipo = 'info') {
     if (!elRegionNotificaciones || typeof document === 'undefined') {
       return;
@@ -5447,26 +7205,53 @@ export function crearInterfaz(opciones = {}) {
     if (estaDialogoAbierto(elPanelFinal) || estaDialogoAbierto(elPanelInicio)) {
       return;
     }
+    const textoLimpio = String(mensaje || '').trim();
+    if (!textoLimpio) {
+      return;
+    }
+    const ahoraMs = obtenerAhoraMs();
+    const claveDedup = `${tipo}|${textoLimpio.replace(/\d+(?:\.\d+)?/g, '#')}`;
+    const existente = Array.from(elRegionNotificaciones.children).find(
+      nodo => nodo.dataset && nodo.dataset.claveDedup === claveDedup
+    );
+    if (existente) {
+      const rep = Number(existente.dataset.repeticiones || 1) + 1;
+      existente.dataset.repeticiones = String(rep);
+      const spanExist = existente.querySelector('span');
+      if (spanExist) {
+        spanExist.textContent = `${textoLimpio} (x${rep})`;
+      }
+      if (typeof existente._reprogramarCierre === 'function') {
+        existente._reprogramarCierre();
+      }
+      registroCooldownNotif.set(claveDedup, ahoraMs);
+      return;
+    }
+    const ultimoMs = registroCooldownNotif.get(claveDedup) || 0;
+    if (tipo !== 'peligro' && ahoraMs - ultimoMs < 2800) {
+      return;
+    }
+    registroCooldownNotif.set(claveDedup, ahoraMs);
 
-    anunciarTexto(mensaje);
+    while (elRegionNotificaciones.children.length >= 2) {
+      cerrarToast(elRegionNotificaciones.children[0], false);
+    }
+
+    anunciarTexto(textoLimpio);
 
     const toastId = `toast-ruta-${++contadorToast}`;
     const toast = document.createElement('div');
     toast.id = toastId;
     toast.className = 'notificacion-toast';
     toast.dataset.tipo = tipo;
+    toast.dataset.claveDedup = claveDedup;
+    toast.dataset.repeticiones = '1';
     toast.setAttribute('popover', 'manual');
 
     const texto = document.createElement('span');
-    texto.textContent = mensaje;
+    texto.textContent = textoLimpio;
 
-    const botonCerrar = document.createElement('button');
-    botonCerrar.type = 'button';
-    botonCerrar.textContent = 'Cerrar';
-    botonCerrar.setAttribute('popovertarget', toastId);
-    botonCerrar.setAttribute('popovertargetaction', 'hide');
-
-    toast.append(texto, botonCerrar);
+    toast.append(texto);
     elRegionNotificaciones.appendChild(toast);
 
     let temporizador = null;
@@ -5474,33 +7259,10 @@ export function crearInterfaz(opciones = {}) {
     function programarCierre() {
       clearTimeout(temporizador);
       temporizador = setTimeout(() => {
-        if (toast.contains(document.activeElement)) {
-          return;
-        }
         cerrarToast(toast, false);
-      }, 4000);
+      }, 2200);
     }
-
-    toast.addEventListener('focusin', evento => {
-      const origen = evento.relatedTarget;
-      if (origen && !elRegionNotificaciones.contains(origen)) {
-        focoPrevio = origen;
-      }
-      clearTimeout(temporizador);
-    });
-
-    toast.addEventListener('focusout', () => {
-      queueMicrotask(() => {
-        if (!toast.contains(document.activeElement)) {
-          programarCierre();
-        }
-      });
-    });
-
-    botonCerrar.addEventListener('click', () => {
-      clearTimeout(temporizador);
-      cerrarToast(toast, true);
-    });
+    toast._reprogramarCierre = programarCierre;
 
     if (typeof toast.showPopover === 'function') {
       try {
@@ -5625,6 +7387,13 @@ export function crearInterfaz(opciones = {}) {
     if (elFinalContenedor) {
       elFinalContenedor.dataset.resultado = estado;
     }
+    if (elRetratoFinal) {
+      elRetratoFinal.src =
+        estado === 'victoria'
+          ? RUTAS_ASSETS_UI.personajes.repartidorVictoria
+          : RUTAS_ASSETS_UI.personajes.repartidorNormal;
+      elRetratoFinal.alt = estado === 'victoria' ? 'Repartidor celebrando victoria' : 'Repartidor andino';
+    }
     if (elInsigniaFinal) {
       elInsigniaFinal.textContent =
         estado === 'victoria'
@@ -5737,6 +7506,18 @@ export function crearInterfaz(opciones = {}) {
     const estadoPartidaGlobal = typeof getEstadoPartida === 'function' ? getEstadoPartida() : null;
     const resumenEntrada = datos.resumen || estadoPartidaGlobal || {};
     const vehiculo = datos.vehiculo || {};
+    const turboAhora = Boolean(vehiculo.turboActivo);
+    if (turboAhora && !turboActivoPrevio && typeof reproducirSonidoNitro === 'function') {
+      reproducirSonidoNitro();
+    }
+    turboActivoPrevio = turboAhora;
+    if (
+      (vehiculo.frenando || vehiculo.frenoMano) &&
+      (Math.abs(Number(vehiculo.velocidad) || 0) > 8.5 || (Number(vehiculo.temperaturaFrenosC) || 0) >= 200) &&
+      typeof reproducirChirridoFrenos === 'function'
+    ) {
+      reproducirChirridoFrenos(0.72);
+    }
     ultimoEstadoVehiculo = vehiculo;
     const puestoActual = datos.puestoActual || null;
     const esPuestoAtendidoFn = datos.esPuestoAtendido || null;
@@ -5836,6 +7617,9 @@ export function crearInterfaz(opciones = {}) {
         ? estadoPartidaGlobal.escudoParachoquesRestante
         : 0;
       const tipoCarga = cargaActiva ? cargaActiva.tipoCarga : 'estandar';
+      if (elCargaHudIcono) {
+        elCargaHudIcono.src = RUTAS_ASSETS_UI.carga[tipoCarga] || RUTAS_ASSETS_UI.hud.cajas;
+      }
       if (tipoCarga === 'explosivo' && cargaActiva.tiempoExplosivo !== null) {
         elCargaHudEtiqueta.textContent = `Barril Químico · ${cargaActiva.tiempoExplosivo.toFixed(1)}s`;
         elCargaHudBloque.dataset.peligro = String(cargaActiva.tiempoExplosivo <= 8);
@@ -5875,12 +7659,34 @@ export function crearInterfaz(opciones = {}) {
     if (elAlertaRadar) {
       if (estado === 'jugando' && radar && radar.activo) {
         elAlertaRadar.hidden = false;
-        elAlertaRadar.textContent =
+        const msgRadar =
           radar.graciaRestante > 0
             ? `RADAR DE TRÁNSITO · Regresa a la carretera: ${radar.graciaRestante.toFixed(1)}s`
             : 'RADAR DE TRÁNSITO · ¡MULTA ACTIVA FUERA DE CARRETERA!';
+        if (elAlertaRadarTexto) {
+          elAlertaRadarTexto.textContent = msgRadar;
+        } else {
+          elAlertaRadar.textContent = msgRadar;
+        }
       } else {
         elAlertaRadar.hidden = true;
+      }
+    }
+    if (elClimaHudIcono) {
+      const tipoPart = datos.clima && datos.clima.tipoParticulas;
+      const claveClima =
+        tipoPart === 'lluvia'
+          ? 'lluvia'
+          : tipoPart === 'nieve'
+            ? 'nieve'
+            : tipoPart === 'viento' || (datos.clima && Math.abs(datos.clima.vientoLateral || 0) > 1.2)
+              ? 'viento'
+              : null;
+      if (claveClima && RUTAS_ASSETS_UI.hud[claveClima]) {
+        elClimaHudIcono.src = RUTAS_ASSETS_UI.hud[claveClima];
+        elClimaHudIcono.hidden = false;
+      } else {
+        elClimaHudIcono.hidden = true;
       }
     }
 
@@ -6015,6 +7821,13 @@ export function crearInterfaz(opciones = {}) {
       elCamaraTexto.textContent = `Cámara: ${ETIQUETAS_CAMARA[vehiculo.modoCamara] || vehiculo.modoCamara}`;
     }
 
+    const telemetriaAndinaActual = actualizarIndicadoresAndinos({
+      vehiculo,
+      eventosAndinos: datos.eventosAndinos,
+      radioAndina: datos.radioAndina,
+      quimicaCarga: datos.quimicaCarga
+    });
+
     if (elAvisoPuesto) {
       if (estado === 'jugando' && puestoActual) {
         const yaEntregado = typeof esPuestoAtendidoFn === 'function' && esPuestoAtendidoFn(puestoActual.id);
@@ -6064,6 +7877,7 @@ export function crearInterfaz(opciones = {}) {
       brujula,
       tiempo: Math.round(tiempoMostrado * 100) / 100,
       turboPorcentaje,
+      telemetriaAndina: telemetriaAndinaActual,
       estado
     };
   }
@@ -6180,53 +7994,21 @@ export function crearInterfaz(opciones = {}) {
       radarCircular: ultimoEstadoRadarCircular,
       ultimoPopupFlotante: ultimoPopupFlotante ? { ...ultimoPopupFlotante } : null,
       musicaAdaptativa: typeof obtenerEstadoMusicaAdaptativa === 'function' ? obtenerEstadoMusicaAdaptativa() : null,
+      domGameplayMontado,
+      listenersActivos: listenersInterfaz.length,
+      estadoFSM: estadoFSMActual,
+      telemetriaAndina: {
+        frenos: { ...ultimaTelemetriaAndina.frenos },
+        altitud: { ...ultimaTelemetriaAndina.altitud },
+        eventoDinamico: { ...ultimaTelemetriaAndina.eventoDinamico },
+        radioAndina: { ...ultimaTelemetriaAndina.radioAndina }
+      },
       records: { ...recordsMapas }
     };
   }
 
   function destruir() {
-    liberarPointerLock();
-    if (camaraTrailer.estaActivo()) {
-      alternarModoTrailer(false);
-    }
-    if (typeof clearTimeout === 'function') {
-      if (temporizadorBoleta) {
-        clearTimeout(temporizadorBoleta);
-      }
-      if (temporizadorLogro) {
-        clearTimeout(temporizadorLogro);
-      }
-      if (temporizadorPopupFlotante) {
-        clearTimeout(temporizadorPopupFlotante);
-      }
-      if (temporizadorWalkie) {
-        clearTimeout(temporizadorWalkie);
-      }
-    }
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('pointerlockchange', alCambiarPointerLockDom);
-    }
-    if (elLienzo && typeof elLienzo.removeEventListener === 'function') {
-      elLienzo.removeEventListener('click', alClicLienzo);
-    }
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('keydown', alPresionarTeclaInterfaz);
-      window.removeEventListener('keyup', alSoltarTeclaInterfaz);
-      window.removeEventListener('mousemove', alMoverRatonInterfaz);
-      window.removeEventListener('wheel', alRuedaInterfaz);
-    }
-    limpiarNotificaciones();
-    cerrarDialogoModal(elPanelInicio);
-    cerrarDialogoModal(elPanelFinal);
-    cerrarDialogoModal(elPanelPausa);
-    ocultarPantallaCarga();
-    if (elOverlayCinematica) {
-      elOverlayCinematica.hidden = true;
-    }
-    if (elBarraHubFlotante) {
-      elBarraHubFlotante.hidden = true;
-    }
-    tarjetasMapaNodos.clear();
+    desmontarDOMGameplay();
   }
 
   return {
@@ -6234,6 +8016,17 @@ export function crearInterfaz(opciones = {}) {
     actualizar,
     notificar,
     reiniciar,
+    montarDOMGameplay,
+    desmontarDOMGameplay,
+    sincronizarEstadoFSM,
+    obtenerTelemetriaAndinaUI: () => ({
+      frenos: { ...ultimaTelemetriaAndina.frenos },
+      altitud: { ...ultimaTelemetriaAndina.altitud },
+      eventoDinamico: { ...ultimaTelemetriaAndina.eventoDinamico },
+      radioAndina: { ...ultimaTelemetriaAndina.radioAndina }
+    }),
+    sintonizarSiguienteRadioUI,
+    alternarRadioUI,
     mostrarMenuInicio,
     ocultarMenuInicio,
     mostrarPantallaFinal,
@@ -6266,6 +8059,27 @@ export function crearInterfaz(opciones = {}) {
     mostrarPopupLogro,
     mostrarPopupFlotante,
     transmitirWalkieTalkie,
+    reproducirSFXInterfaz: (clave, volumen = 0.75) => {
+      if (catalogoInterfaz && typeof catalogoInterfaz.reproducirSFX === 'function' && catalogoInterfaz.reproducirSFX(clave, volumen)) {
+        return true;
+      }
+      if (clave === 'nitroBoost' && typeof reproducirSonidoNitro === 'function') {
+        return reproducirSonidoNitro();
+      }
+      if (clave === 'frenosChirrido' && typeof reproducirChirridoFrenos === 'function') {
+        return reproducirChirridoFrenos(volumen, true);
+      }
+      if (clave === 'trenSilbato' && typeof reproducirSilbatoTren === 'function') {
+        return reproducirSilbatoTren();
+      }
+      if (clave === 'rogerBeep' && typeof reproducirRogerBeepWalkie === 'function') {
+        return reproducirRogerBeepWalkie(360);
+      }
+      if (clave === 'trailerWhoosh' && typeof reproducirWhooshTrailer === 'function') {
+        return reproducirWhooshTrailer();
+      }
+      return false;
+    },
     obtenerEstadoWalkieTalkie: () => ({ ...estadoWalkieActual }),
     actualizarRadarCircular,
     obtenerEstadoRadarCircular: () => ultimoEstadoRadarCircular,

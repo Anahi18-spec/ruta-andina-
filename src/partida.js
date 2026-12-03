@@ -1,3 +1,22 @@
+import { calcularAltitudBioma } from './fisica_andina.js';
+import { catalogoAssets } from './catalogo_assets.js';
+import {
+  crearBusEventosAndinos,
+  CargoChemistry,
+  crearBahiaCargaDesdeTipo,
+  DynamicEventsEngine,
+  TIPOS_EVENTO_ANDINO
+} from './quimica_eventos.js';
+import {
+  RadioCumbreAM,
+  ParanormalRadio,
+  TuneoChichaVisuals,
+  RADIO_STATIONS,
+  CHICHA_BUMPER_PHRASES,
+  SANTITOS_RPG_CATALOG,
+  FRANKENSTEIN_MODS
+} from './radio_chicha.js';
+
 export const CAJAS_INICIALES = 5;
 export const ENTREGAS_NECESARIAS = 3;
 export const VELOCIDAD_MAXIMA_ENTREGA = 2.2;
@@ -773,6 +792,8 @@ function obtenerConstructorAudioContext() {
 }
 
 function crearSintetizadorAudio() {
+  let catalogoAudio = catalogoAssets;
+  let ultimoChirridoMs = 0;
   let ctx = null;
   let masterGain = null;
   let engineOscPrincipal = null;
@@ -1073,9 +1094,42 @@ function crearSintetizadorAudio() {
     osc.stop(inicio + duracion + 0.02);
   }
 
+  const ultimoSfxCatalogoMs = new Map();
+  const COOLDOWN_SFX_MS = {
+    bocina: 550,
+    choqueMetal: 480,
+    frenosChirrido: 900,
+    multaSirena: 1200,
+    rogerBeep: 750,
+    nitroBoost: 850
+  };
+
+  function intentarSFXCatalogo(clave, volumen = 0.75) {
+    if (!audioActivo || !catalogoAudio || typeof catalogoAudio.reproducirSFX !== 'function') {
+      return false;
+    }
+    const ahora = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+    const minMs = COOLDOWN_SFX_MS[clave] || 320;
+    const prev = ultimoSfxCatalogoMs.get(clave) || 0;
+    if (ahora - prev < minMs) {
+      return true;
+    }
+    ultimoSfxCatalogoMs.set(clave, ahora);
+    const volNormalizado = Math.max(0.05, Math.min(0.62, Number(volumen || 0.55) * 0.72));
+    return Boolean(catalogoAudio.reproducirSFX(clave, volNormalizado));
+  }
+
+  function establecerCatalogoAudio(nuevoCatalogo = catalogoAssets) {
+    catalogoAudio = nuevoCatalogo || catalogoAssets;
+    return catalogoAudio;
+  }
+
   function reproducirBocina() {
     if (!audioActivo) {
       return false;
+    }
+    if (intentarSFXCatalogo('bocina', 0.82)) {
+      return true;
     }
     const contexto = asegurarContexto(true);
     if (!contexto || !masterGain) {
@@ -1117,6 +1171,10 @@ function crearSintetizadorAudio() {
   function reproducirChoque(intensidad = 1, esCaida = false) {
     if (!audioActivo) {
       return false;
+    }
+    const fuerzaInicial = limitar(esNumeroValido(intensidad) ? intensidad : 1, 0.35, 1.5);
+    if (intentarSFXCatalogo('choqueMetal', limitar(0.52 + fuerzaInicial * 0.3, 0.4, 1))) {
+      return true;
     }
     const contexto = asegurarContexto(true);
     if (!contexto || !masterGain) {
@@ -1170,6 +1228,9 @@ function crearSintetizadorAudio() {
   function reproducirEntrega(esVictoria = false, estrellas = 3) {
     if (!audioActivo) {
       return false;
+    }
+    if (intentarSFXCatalogo('entregaExito', esVictoria ? 0.9 : 0.78)) {
+      return true;
     }
     const contexto = asegurarContexto(true);
     if (!contexto || !masterGain) {
@@ -1228,6 +1289,9 @@ function crearSintetizadorAudio() {
     if (!audioActivo) {
       return false;
     }
+    if (intentarSFXCatalogo('multaSirena', 0.84)) {
+      return true;
+    }
     const contexto = asegurarContexto(true);
     if (!contexto || !masterGain) {
       return false;
@@ -1266,6 +1330,9 @@ function crearSintetizadorAudio() {
     if (!audioActivo) {
       return false;
     }
+    if (intentarSFXCatalogo('logroSteam', 0.85)) {
+      return true;
+    }
     const contexto = asegurarContexto(true);
     if (!contexto || !masterGain) {
       return false;
@@ -1286,6 +1353,9 @@ function crearSintetizadorAudio() {
   function reproducirExplosion() {
     if (!audioActivo) {
       return false;
+    }
+    if (intentarSFXCatalogo('explosionBarril', 0.92)) {
+      return true;
     }
     const contexto = asegurarContexto(true);
     if (!contexto || !masterGain) {
@@ -1368,6 +1438,9 @@ function crearSintetizadorAudio() {
     if (!audioActivo) {
       return false;
     }
+    if (intentarSFXCatalogo('rogerBeep', 0.74)) {
+      return true;
+    }
     const contexto = asegurarContexto(true);
     if (!contexto || !masterGain) {
       return false;
@@ -1400,6 +1473,106 @@ function crearSintetizadorAudio() {
       const rogerInicio = ahora + 0.075 + silabas * 0.078;
       reproducirNotaSimple(contexto, 1180, rogerInicio, 0.065, 'sine', 0.075, 3200);
       reproducirNotaSimple(contexto, 1520, rogerInicio + 0.065, 0.09, 'sine', 0.085, 3600);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function reproducirNitroBoost() {
+    if (!audioActivo) {
+      return false;
+    }
+    if (intentarSFXCatalogo('nitroBoost', 0.84)) {
+      return true;
+    }
+    const contexto = asegurarContexto(true);
+    if (!contexto || !masterGain) {
+      return false;
+    }
+    try {
+      const ahora = contexto.currentTime;
+      const osc = contexto.createOscillator();
+      const gain = contexto.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(160, ahora);
+      osc.frequency.exponentialRampToValueAtTime(680, ahora + 0.32);
+      gain.gain.setValueAtTime(0.001, ahora);
+      gain.gain.linearRampToValueAtTime(0.14, ahora + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ahora + 0.36);
+      osc.connect(gain);
+      gain.connect(masterGain);
+      osc.start(ahora);
+      osc.stop(ahora + 0.38);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function reproducirFrenosChirrido(intensidad = 0.75, omitirCooldown = false) {
+    if (!audioActivo) {
+      return false;
+    }
+    const ahoraMs = Date.now();
+    if (!omitirCooldown && ahoraMs - ultimoChirridoMs < 650) {
+      return false;
+    }
+    ultimoChirridoMs = ahoraMs;
+    const vol = limitar(esNumeroValido(intensidad) ? intensidad : 0.75, 0.35, 0.9);
+    if (intentarSFXCatalogo('frenosChirrido', vol)) {
+      return true;
+    }
+    const contexto = asegurarContexto(true);
+    if (!contexto || !masterGain) {
+      return false;
+    }
+    try {
+      const ahora = contexto.currentTime;
+      reproducirNotaSimple(contexto, 2150, ahora, 0.22, 'sawtooth', 0.045 * vol, 3200);
+      reproducirNotaSimple(contexto, 2480, ahora + 0.04, 0.18, 'triangle', 0.035 * vol, 3400);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function reproducirSilbatoTren() {
+    if (!audioActivo) {
+      return false;
+    }
+    if (intentarSFXCatalogo('trenSilbato', 0.86)) {
+      return true;
+    }
+    const contexto = asegurarContexto(true);
+    if (!contexto || !masterGain) {
+      return false;
+    }
+    try {
+      const ahora = contexto.currentTime;
+      reproducirNotaSimple(contexto, 311.13, ahora, 0.52, 'sawtooth', 0.11, 1450);
+      reproducirNotaSimple(contexto, 392.0, ahora, 0.52, 'sawtooth', 0.095, 1650);
+      reproducirNotaSimple(contexto, 466.16, ahora + 0.02, 0.48, 'triangle', 0.075, 1850);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function reproducirTrailerWhoosh() {
+    if (!audioActivo) {
+      return false;
+    }
+    if (intentarSFXCatalogo('trailerWhoosh', 0.72)) {
+      return true;
+    }
+    const contexto = asegurarContexto(true);
+    if (!contexto || !masterGain) {
+      return false;
+    }
+    try {
+      const ahora = contexto.currentTime;
+      reproducirNotaSimple(contexto, 260, ahora, 0.24, 'sine', 0.08, 1200);
       return true;
     } catch {
       return false;
@@ -1613,6 +1786,11 @@ function crearSintetizadorAudio() {
     reproducirRupturaVidrio,
     reproducirEscudoImpacto,
     reproducirVozWalkieTalkie,
+    reproducirNitroBoost,
+    reproducirFrenosChirrido,
+    reproducirSilbatoTren,
+    reproducirTrailerWhoosh,
+    establecerCatalogoAudio,
     establecerTemaBioma,
     establecerUrgenciaMusica,
     obtenerEstadoMusica,
@@ -1692,6 +1870,28 @@ let turnoInfinito = {
   multiplicador: 1.0,
   entregas: 0
 };
+
+const busEventosAndinos = crearBusEventosAndinos();
+const quimicaCarga = new CargoChemistry({ eventBus: busEventosAndinos });
+let estadoQuimicaCarga = quimicaCarga.createState();
+let bahiaQuimicaCarga = crearBahiaCargaDesdeTipo('estandar');
+let ultimoReporteQuimica = {
+  avalancheNoiseDb: 42,
+  missileIds: [],
+  netImpulseN: { fx: 0, fy: 0, fz: 0 },
+  cabinVisionPenalty: 0,
+  reactionsTriggered: [],
+  totalMassKg: 92.5
+};
+const motorEventosAndinos = new DynamicEventsEngine({ eventBus: busEventosAndinos });
+const radioCumbre = new RadioCumbreAM({ eventBus: busEventosAndinos });
+const radioParanormal = new ParanormalRadio({ eventBus: busEventosAndinos });
+const tuneoChichaPartida = new TuneoChichaVisuals({ vehicleClass: 'la-chatita' });
+let horaDiaAndina = 10;
+let tickSimulacionAndina = 0;
+let ultimoReporteRadio = radioCumbre.getState();
+let ultimoReporteParanormal = radioParanormal.getTelemetry(horaDiaAndina);
+let ultimoReporteEventos = motorEventosAndinos.getState();
 
 const dependencias = {
   escenario: null,
@@ -1947,6 +2147,7 @@ export function evaluarLogros() {
 export function registrarUsoBocina(cantidad = 1) {
   const inc = esNumeroValido(cantidad) && cantidad > 0 ? Math.round(cantidad) : 1;
   progresoCarrera.estadisticas.bocinazos += inc;
+  motorEventosAndinos.responderConBocina(tickSimulacionAndina);
   persistirProgreso();
   evaluarLogros();
   return progresoCarrera.estadisticas.bocinazos;
@@ -2158,6 +2359,8 @@ function inicializarCargaTurno(tipoCarga = null) {
     detonaciones: 0,
     rota: false
   };
+  estadoQuimicaCarga = quimicaCarga.createState();
+  bahiaQuimicaCarga = crearBahiaCargaDesdeTipo(elegido.id);
   return { ...estadoCargaTurno };
 }
 
@@ -2826,7 +3029,138 @@ export function getEstadoPartida() {
     turnoInfinito: obtenerEstadoTurnoInfinito(),
     modoCarrera: obtenerEstadoModoCarrera(),
     musicaAdaptativa: audio.obtenerEstadoMusica(),
-    salaP2P: obtenerEstadoSalaCarrera()
+    salaP2P: obtenerEstadoSalaCarrera(),
+    mecanicasAndinas: obtenerResumenMecanicasAndinas()
+  };
+}
+
+export function obtenerEstadoQuimicaCarga() {
+  return {
+    estado: {
+      ...estadoQuimicaCarga,
+      reactionsLog: estadoQuimicaCarga.reactionsLog.slice(-12)
+    },
+    ultimoReporte: { ...ultimoReporteQuimica },
+    items: Array.from(bahiaQuimicaCarga.items.values()).map(it => ({ ...it }))
+  };
+}
+
+export function configurarBahiaQuimicaCarga(opciones = {}) {
+  if (typeof opciones === 'string') {
+    bahiaQuimicaCarga = crearBahiaCargaDesdeTipo(opciones);
+  } else if (opciones && typeof opciones === 'object') {
+    bahiaQuimicaCarga = crearBahiaCargaDesdeTipo(opciones.tipoCarga || estadoCargaTurno.tipoCarga, opciones);
+  }
+  estadoQuimicaCarga = quimicaCarga.createState();
+  return obtenerEstadoQuimicaCarga();
+}
+
+export function obtenerEstadoEventosAndinos() {
+  return motorEventosAndinos.getState();
+}
+
+export function dispararEventoAndino(tipo = TIPOS_EVENTO_ANDINO.HUAICO, contexto = {}) {
+  const res = motorEventosAndinos.triggerEvent(
+    tipo,
+    { biomeId: mapaActual, ...contexto },
+    tickSimulacionAndina
+  );
+  ultimoReporteEventos = motorEventosAndinos.getState();
+  if (res.ok && dependencias.vehiculo && typeof dependencias.vehiculo.aplicarEfectosEventoExterno === 'function') {
+    dependencias.vehiculo.aplicarEfectosEventoExterno(ultimoReporteEventos.effects);
+  }
+  return res;
+}
+
+export function obtenerEstadoRadioAndina() {
+  return {
+    cumbreAM: radioCumbre.getState(),
+    paranormal: radioParanormal.getTelemetry(horaDiaAndina),
+    horaDiaAndina: Number(horaDiaAndina.toFixed(2)),
+    estaciones: RADIO_STATIONS
+  };
+}
+
+export function sintonizarRadioAndina(freqOEstacion) {
+  if (typeof freqOEstacion === 'number') {
+    const tuned = radioCumbre.tuneFrequency(freqOEstacion, tickSimulacionAndina);
+    ultimoReporteRadio = radioCumbre.getState();
+    return { ok: true, ...tuned };
+  }
+  const res = radioCumbre.selectStation(freqOEstacion, tickSimulacionAndina);
+  ultimoReporteRadio = radioCumbre.getState();
+  return res;
+}
+
+export function alternarRadioAndina(encendida = null) {
+  const estadoActualRadio = radioCumbre.getState().poweredOn;
+  const siguiente = typeof encendida === 'boolean' ? encendida : !estadoActualRadio;
+  const resultado = radioCumbre.setPower(siguiente, tickSimulacionAndina);
+  ultimoReporteRadio = radioCumbre.getState();
+  return resultado;
+}
+
+export function establecerHoraAndina(horas = 10) {
+  horaDiaAndina = ((Number(horas) % 24) + 24) % 24;
+  ultimoReporteParanormal = radioParanormal.getTelemetry(horaDiaAndina);
+  return horaDiaAndina;
+}
+
+export function ofrecerChallaAndina(contexto = {}) {
+  const res = radioParanormal.offerChalla(contexto, tickSimulacionAndina);
+  ultimoReporteParanormal = radioParanormal.getTelemetry(horaDiaAndina);
+  return res;
+}
+
+export function responderPasajeraFantasma(accion = 'respectful_drop', contexto = {}) {
+  const res = radioParanormal.respondToPasajera(accion, contexto, tickSimulacionAndina);
+  ultimoReporteParanormal = radioParanormal.getTelemetry(horaDiaAndina);
+  return res;
+}
+
+export function obtenerTuneoChichaPartida() {
+  return tuneoChichaPartida.getSnapshot();
+}
+
+export function configurarTuneoChichaPartida(config = {}) {
+  const snap = tuneoChichaPartida.applyChichaPreset(config);
+  if (dependencias.vehiculo && typeof dependencias.vehiculo.configurarTuneoChicha === 'function') {
+    dependencias.vehiculo.configurarTuneoChicha(config);
+  }
+  return snap;
+}
+
+export function instalarModFrankensteinPartida(modId) {
+  const ok = tuneoChichaPartida.installFrankensteinMod(modId);
+  if (ok && dependencias.vehiculo && typeof dependencias.vehiculo.instalarModFrankenstein === 'function') {
+    dependencias.vehiculo.instalarModFrankenstein(modId);
+  }
+  return { ok, tuneo: tuneoChichaPartida.getSnapshot() };
+}
+
+export function obtenerResumenMecanicasAndinas() {
+  return {
+    quimicaCarga: {
+      chickensInCabin: estadoQuimicaCarga.chickensInCabin,
+      cabinVisionPenalty: estadoQuimicaCarga.cabinVisionPenalty,
+      fireworksBurstCount: estadoQuimicaCarga.fireworksBurstCount,
+      gasMissileCount: estadoQuimicaCarga.gasMissileCount,
+      petrifiedCount: estadoQuimicaCarga.petrifiedCount,
+      avalancheNoiseDb: ultimoReporteQuimica.avalancheNoiseDb,
+      totalMassKg: ultimoReporteQuimica.totalMassKg
+    },
+    eventosAndinos: ultimoReporteEventos,
+    radio: {
+      cumbreAM: ultimoReporteRadio,
+      paranormal: ultimoReporteParanormal,
+      horaDiaAndina: Number(horaDiaAndina.toFixed(2))
+    },
+    tuneoChicha: tuneoChichaPartida.getSnapshot(),
+    catalogosChicha: {
+      frases: CHICHA_BUMPER_PHRASES,
+      santitos: SANTITOS_RPG_CATALOG,
+      modsFrankenstein: FRANKENSTEIN_MODS
+    }
   };
 }
 
@@ -3904,6 +4238,20 @@ export function registrarChoque(detalle = null) {
   if (dependencias.vehiculo && typeof dependencias.vehiculo.actualizarCarga === 'function') {
     dependencias.vehiculo.actualizarCarga(cajasDisponibles);
   }
+  const impactoGChoque = detalle && esNumeroValido(detalle.intensidad) ? Math.max(2.2, detalle.intensidad * 3.6) : 3.6;
+  ultimoReporteQuimica = quimicaCarga.step(
+    estadoQuimicaCarga,
+    bahiaQuimicaCarga,
+    { impactG: impactoGChoque, tick: tickSimulacionAndina },
+    1 / 60
+  );
+  if (
+    ultimoReporteQuimica.missileIds.length > 0 &&
+    dependencias.vehiculo &&
+    typeof dependencias.vehiculo.aplicarImpulsoQuimicaCarga === 'function'
+  ) {
+    dependencias.vehiculo.aplicarImpulsoQuimicaCarga(ultimoReporteQuimica.netImpulseN);
+  }
 
   const silenciarImpacto = Boolean(detalle && (detalle.silencioso === true || detalle.reproducirSonido === false));
   if (!silenciarImpacto) {
@@ -3966,6 +4314,10 @@ export function reiniciarPartida(idMapa = null, opciones = {}) {
   ultimoEventoChoque = null;
   escudoParachoquesRestante = progresoCarrera.garaje.mejoras['parachoques-reforzado'] || 0;
   inicializarCargaTurno(opts.tipoCarga || progresoCarrera.garaje.tipoCargaSeleccionado);
+  motorEventosAndinos.reset(22);
+  ultimoReporteEventos = motorEventosAndinos.getState();
+  ultimoReporteRadio = radioCumbre.getState();
+  ultimoReporteParanormal = radioParanormal.getTelemetry(horaDiaAndina);
   reiniciarTiempoEscala();
   if (!opts.turnoInfinito) {
     turnoInfinito = {
@@ -4110,6 +4462,80 @@ export function actualizarPartida(dt, telemetria = null) {
       if (telemetria.carga && typeof telemetria.carga === 'object') {
         reportarTelemetriaCarga(telemetria.carga);
       }
+
+      tickSimulacionAndina += 1;
+      horaDiaAndina = (horaDiaAndina + paso * 0.02) % 24;
+      const lluviaActual =
+        telemetria.clima && esNumeroValido(telemetria.clima.lluvia)
+          ? telemetria.clima.lluvia
+          : 0;
+      const altitudActual = esNumeroValido(telemetria.altitudMsnm)
+        ? telemetria.altitudMsnm
+        : calcularAltitudBioma(
+            mapaActual,
+            telemetria.posicion && esNumeroValido(telemetria.posicion.y) ? telemetria.posicion.y : 0,
+            telemetria.posicion && esNumeroValido(telemetria.posicion.z) ? telemetria.posicion.z : 0
+          );
+      const chispasFreno = esNumeroValido(telemetria.brilloFrenos) ? telemetria.brilloFrenos * 1.4 : 0;
+      const impactoG = esNumeroValido(telemetria.impactG) ? telemetria.impactG : 0;
+
+      ultimoReporteQuimica = quimicaCarga.step(
+        estadoQuimicaCarga,
+        bahiaQuimicaCarga,
+        {
+          rainIntensity: lluviaActual,
+          brakeSparkIntensity: chispasFreno,
+          impactG: impactoG,
+          sloshWaterLiters: lluviaActual > 0.5 && telemetria.derrapando ? 1.2 : 0,
+          tick: tickSimulacionAndina
+        },
+        paso
+      );
+      if (
+        ultimoReporteQuimica.missileIds.length > 0 &&
+        dependencias.vehiculo &&
+        typeof dependencias.vehiculo.aplicarImpulsoQuimicaCarga === 'function'
+      ) {
+        dependencias.vehiculo.aplicarImpulsoQuimicaCarga(ultimoReporteQuimica.netImpulseN);
+      }
+
+      ultimoReporteEventos = motorEventosAndinos.step(paso, {
+        biomeId: mapaActual,
+        rainIntensity: lluviaActual,
+        altitudeMeters: altitudActual,
+        speedMs: Math.abs(velocidad),
+        avalancheNoiseDb: ultimoReporteQuimica.avalancheNoiseDb,
+        tick: tickSimulacionAndina
+      });
+      if (dependencias.vehiculo && typeof dependencias.vehiculo.aplicarEfectosEventoExterno === 'function') {
+        dependencias.vehiculo.aplicarEfectosEventoExterno(ultimoReporteEventos.effects);
+      }
+
+      const repRadio = radioCumbre.step(paso, {
+        biomeId: mapaActual,
+        altitudeMeters: altitudActual,
+        rainIntensity: lluviaActual,
+        inTunnel: Boolean(telemetria.enTunel),
+        timeOfDayHours: horaDiaAndina,
+        tick: tickSimulacionAndina
+      });
+      ultimoReporteRadio = radioCumbre.getState();
+      if (repRadio.startedBroadcast && dependencias.interfaz && typeof dependencias.interfaz.transmitirWalkieTalkie === 'function') {
+        dependencias.interfaz.transmitirWalkieTalkie(repRadio.startedBroadcast.text, {
+          canal: `${repRadio.frequencyKhz} AM · ${repRadio.stationName}`
+        });
+      }
+
+      ultimoReporteParanormal = radioParanormal.step(paso, {
+        radioFrequencyKhz: repRadio.frequencyKhz,
+        altitudeMeters: altitudActual,
+        fogDensity: lluviaActual * 0.5 + (altitudActual > 4200 ? 0.35 : 0.15),
+        inTunnel: Boolean(telemetria.enTunel),
+        hornActive: Boolean(telemetria.bocinaActiva),
+        timeOfDayHours: horaDiaAndina,
+        position: telemetria.posicion || { x: 0, y: 0, z: 0 },
+        tick: tickSimulacionAndina
+      });
     }
 
     if (estadoCargaTurno.tipoCarga === 'explosivo' && esNumeroValido(estadoCargaTurno.tiempoExplosivo)) {
@@ -4350,6 +4776,26 @@ export function reproducirRogerBeepWalkie(duracionMs = 420) {
   return audio.reproducirVozWalkieTalkie(duracionMs);
 }
 
+export function reproducirSonidoNitro() {
+  return audio.reproducirNitroBoost();
+}
+
+export function reproducirChirridoFrenos(intensidad = 0.75, omitirCooldown = false) {
+  return audio.reproducirFrenosChirrido(intensidad, omitirCooldown);
+}
+
+export function reproducirSilbatoTren() {
+  return audio.reproducirSilbatoTren();
+}
+
+export function reproducirWhooshTrailer() {
+  return audio.reproducirTrailerWhoosh();
+}
+
+export function establecerCatalogoAudio(catalogo = catalogoAssets) {
+  return audio.establecerCatalogoAudio(catalogo);
+}
+
 export function obtenerEstadoMusicaAdaptativa() {
   return audio.obtenerEstadoMusica();
 }
@@ -4470,6 +4916,11 @@ export function crearPartida(opciones = {}) {
     establecerUrgenciaMusical,
     actualizarAudioClima,
     reproducirRogerBeepWalkie,
+    reproducirSonidoNitro,
+    reproducirChirridoFrenos,
+    reproducirSilbatoTren,
+    reproducirWhooshTrailer,
+    establecerCatalogoAudio,
     obtenerEstadoMusicaAdaptativa,
     obtenerEstadoAudio,
     destruirAudio,
@@ -4492,6 +4943,20 @@ export function crearPartida(opciones = {}) {
     unirseSalaCarrera,
     enviarEstadoSalaCarrera,
     obtenerEstadoSalaCarrera,
-    cerrarSalaCarrera
+    cerrarSalaCarrera,
+    obtenerEstadoQuimicaCarga,
+    configurarBahiaQuimicaCarga,
+    obtenerEstadoEventosAndinos,
+    dispararEventoAndino,
+    obtenerEstadoRadioAndina,
+    sintonizarRadioAndina,
+    alternarRadioAndina,
+    establecerHoraAndina,
+    ofrecerChallaAndina,
+    responderPasajeraFantasma,
+    obtenerTuneoChichaPartida,
+    configurarTuneoChichaPartida,
+    instalarModFrankensteinPartida,
+    obtenerResumenMecanicasAndinas
   };
 }
