@@ -197,6 +197,24 @@ async function ejecutarQA() {
 
     await page.screenshot({ path: path.join(EXPORTS_DIR, 'qa_last_frame.png') });
 
+    await page.keyboard.press('KeyC');
+    await page.keyboard.press('KeyC');
+    await page.keyboard.press('KeyC');
+    await page.keyboard.down('KeyW');
+    await page.keyboard.down('KeyA');
+    await page.waitForTimeout(350);
+    await page.keyboard.up('KeyA');
+    await page.keyboard.up('KeyW');
+    await page.waitForTimeout(180);
+    const estadoCabina = await page.evaluate(() => ({
+      camaraTexto: document.getElementById('hud-modo-camara')?.textContent || ''
+    }));
+    if (!estadoCabina.camaraTexto.includes('Cabina')) {
+      throw new Error(`Fallo activacion camara primera persona cabina (tecla C): ${JSON.stringify(estadoCabina)}`);
+    }
+    await page.keyboard.press('KeyC');
+    await page.waitForTimeout(160);
+
     await page.keyboard.press('F9');
     await page.waitForTimeout(250);
     await page.keyboard.down('KeyI');

@@ -13,8 +13,10 @@ import {
 export const TEXTURAS_GOLDSRC_ESCENARIO = Object.freeze(Object.keys(RUTAS_ASSETS_UI.texturas3D));
 
 export const ANCHO_CARRETERA = 8;
-export const LARGO_CARRETERA = 320;
-export const PUENTE = { zInicio: -120, zFin: -160 };
+export const LARGO_CARRETERA = 760;
+export const PUENTE = { zInicio: -320, zFin: -380 };
+export const ZONA_EXCLUSION_PUESTO_M = 22;
+export const ZONA_EXCLUSION_ESTRUCTURA_M = 30;
 export const BONO_TIEMPO_INFINITO = 18;
 export const PASO_MULTIPLICADOR_INFINITO = 0.5;
 export const LARGO_SEGMENTO_INFINITO = 90;
@@ -51,7 +53,9 @@ const DIMENSIONES_OBSTACULO = {
   vagoneta: { radio: 1.1, ancho: 1.8, largo: 1.5, alto: 1.35 },
   'bola-nieve': { radio: 1.25, ancho: 2.3, largo: 2.3, alto: 2.3 },
   'roca-volcanica': { radio: 1.15, ancho: 2.1, largo: 2.1, alto: 2.0 },
-  desprendimiento: { radio: 1.1, ancho: 2.0, largo: 2.0, alto: 1.8 }
+  desprendimiento: { radio: 1.1, ancho: 2.0, largo: 2.0, alto: 1.8 },
+  'roca-sismo': { radio: 1.12, ancho: 2.1, largo: 2.1, alto: 1.9 },
+  'barricada-paro': { radio: 1.35, ancho: 2.6, largo: 1.35, alto: 1.3 }
 };
 
 const COLORES_CONFETI = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0x6a4c93, 0xff924c];
@@ -249,7 +253,7 @@ function crearTexturaAsfalto(paleta, registrar) {
     }
   }
 
-  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 1, 42);
+  const textura = configurarTextura(new THREE.CanvasTexture(canvas), 1, 1);
   registrar(textura);
   return textura;
 }
@@ -737,23 +741,163 @@ function crearCartelInteractivo(texto, registrar) {
 
 function calcularCentroCarreteraMapa(mapa, z) {
   const puente = mapa.puente;
-  const inicioPre = -14;
-  const finPre = puente.zInicio + 12;
+  const inicioPre = -16;
+  const finPre = puente.zInicio + 18;
+  let base = 0;
+  let envolventeTramo = 0;
+
   if (z < inicioPre && z > finPre) {
     const t = limitar((inicioPre - z) / (inicioPre - finPre), 0, 1);
-    const envolvente = Math.pow(Math.sin(t * Math.PI), 2);
-    return envolvente * mapa.amplitudPre * Math.sin(t * Math.PI * mapa.frecuenciaPre);
+    envolventeTramo = Math.pow(Math.sin(t * Math.PI), 2);
+    base = envolventeTramo * mapa.amplitudPre * Math.sin(t * Math.PI * mapa.frecuenciaPre);
+  } else {
+    const inicioPost = puente.zFin - 18;
+    const finPost = -LARGO_CARRETERA + 8;
+    if (z < inicioPost && z > finPost) {
+      const t = limitar((inicioPost - z) / (inicioPost - finPost), 0, 1);
+      envolventeTramo = Math.pow(Math.sin(t * Math.PI), 2);
+      base = envolventeTramo * mapa.amplitudPost * Math.sin(t * Math.PI * mapa.frecuenciaPost + mapa.fasePost);
+    }
   }
 
-  const inicioPost = puente.zFin - 12;
-  const finPost = -LARGO_CARRETERA + 10;
-  if (z < inicioPost && z > finPost) {
-    const t = limitar((inicioPost - z) / (inicioPost - finPost), 0, 1);
-    const envolvente = Math.pow(Math.sin(t * Math.PI), 2);
-    return envolvente * mapa.amplitudPost * Math.sin(t * Math.PI * mapa.frecuenciaPost + mapa.fasePost);
+  let extra = 0;
+  if (envolventeTramo > 0 && Array.isArray(mapa.curvasEspecificas)) {
+    for (const curva of mapa.curvasEspecificas) {
+      if (z < curva.zInicio && z > curva.zFin) {
+        const u = limitar((curva.zInicio - z) / (curva.zInicio - curva.zFin), 0, 1);
+        const env = Math.pow(Math.sin(u * Math.PI), 2);
+        const dir = curva.direccion || 1;
+        const amp = curva.amplitud || 10;
+        if (curva.tipo === 'horquilla') {
+          extra += env * dir * amp * (0.68 + 0.32 * Math.sin(u * Math.PI));
+        } else if (curva.tipo === 'ese') {
+          extra += env * dir * amp * Math.sin(u * Math.PI * 2 * (curva.ciclos || 1));
+        } else {
+          extra += env * dir * amp;
+        }
+      }
+    }
   }
 
-  return 0;
+  const amortiguadorPuente = envolventeTramo > 0 ? Math.min(1, envolventeTramo * 2.4) : 0;
+  return limitar(base + extra * amortiguadorPuente, -18.5, 18.5);
+}
+
+function calcularElevacionBaseMapa(mapa, z) {
+  if (!mapa || !Array.isArray(mapa.perfilElevacion) || mapa.perfilElevacion.length === 0) {
+    return 0;
+  }
+  const puente = mapa.puente;
+  if (z >= -14 || z <= -LARGO_CARRETERA + 6) {
+    return 0;
+  }
+  if (puente && z <= puente.zInicio + 14 && z >= puente.zFin - 14) {
+    return 0;
+  }
+  let altura = 0;
+  for (const seg of mapa.perfilElevacion) {
+    if (z < seg.zInicio && z > seg.zFin) {
+      const u = limitar((seg.zInicio - z) / (seg.zInicio - seg.zFin), 0, 1);
+      const alto = Math.max(0, Number(seg.alto) || 0);
+      if (seg.perfil === 'meseta') {
+        if (u < 0.3) {
+          const s = u / 0.3;
+          altura += alto * (0.5 - 0.5 * Math.cos(s * Math.PI));
+        } else if (u <= 0.7) {
+          altura += alto;
+        } else {
+          const s = (u - 0.7) / 0.3;
+          altura += alto * (0.5 + 0.5 * Math.cos(s * Math.PI));
+        }
+      } else if (seg.perfil === 'doble-cresta') {
+        altura += alto * (0.65 * Math.pow(Math.sin(u * Math.PI), 2) + 0.35 * Math.pow(Math.sin(u * Math.PI * 2), 2));
+      } else {
+        altura += alto * Math.pow(Math.sin(u * Math.PI), 2);
+      }
+    }
+  }
+  return Math.max(0, altura);
+}
+
+function obtenerPrecipicioEn(mapa, z) {
+  if (!mapa || !Array.isArray(mapa.tramosPrecipicio)) {
+    return null;
+  }
+  for (const tramo of mapa.tramosPrecipicio) {
+    if (z <= tramo.zInicio && z >= tramo.zFin) {
+      return tramo;
+    }
+  }
+  return null;
+}
+
+function calcularBacheEn(mapa, x, z) {
+  if (!mapa || !Array.isArray(mapa.zonasBaches) || mapa.zonasBaches.length === 0) {
+    return { enBache: false, intensidadBache: 0, desplazamientoBacheY: 0, zonaId: null };
+  }
+  const cx = calcularCentroCarreteraMapa(mapa, z);
+  if (Math.abs(x - cx) > ANCHO_CARRETERA * 0.5 + 0.65) {
+    return { enBache: false, intensidadBache: 0, desplazamientoBacheY: 0, zonaId: null };
+  }
+  for (const zona of mapa.zonasBaches) {
+    if (z <= zona.zInicio && z >= zona.zFin) {
+      const frec = zona.frecuencia || 2.4;
+      const baseInt = limitar(zona.intensidad || 0.75, 0.2, 1.0);
+      const onda = Math.abs(Math.sin(z * frec * 0.65 + x * 1.15) * Math.cos(z * frec * 0.35 - x * 0.7));
+      const intensidadBache = limitar(baseInt * (0.45 + 0.55 * onda), 0, 1);
+      const desplazamientoBacheY = -0.11 * baseInt * Math.pow(onda, 1.5);
+      return { enBache: true, intensidadBache, desplazamientoBacheY, zonaId: zona.id };
+    }
+  }
+  return { enBache: false, intensidadBache: 0, desplazamientoBacheY: 0, zonaId: null };
+}
+
+function resolverFriccionAtajo(superficie) {
+  if (superficie === 'hielo') {
+    return 0.52;
+  }
+  if (superficie === 'arena') {
+    return 0.72;
+  }
+  if (superficie === 'roca') {
+    return 0.78;
+  }
+  if (superficie === 'piedra') {
+    return 0.85;
+  }
+  return 0.8;
+}
+
+function calcularCentroAtajo(mapa, atajo, z) {
+  const u = limitar((atajo.zInicio - z) / Math.max(1, atajo.zInicio - atajo.zFin), 0, 1);
+  const cxPrincipal = calcularCentroCarreteraMapa(mapa, z);
+  const desplazamiento = (atajo.lado || 1) * (atajo.desvioMax || 10.5) * Math.pow(Math.sin(u * Math.PI), 1.35);
+  const xAtajo = limitar(cxPrincipal + desplazamiento, -29.5, 29.5);
+  const yInicio = calcularElevacionBaseMapa(mapa, atajo.zInicio);
+  const yFin = calcularElevacionBaseMapa(mapa, atajo.zFin);
+  const yBase = yInicio + (yFin - yInicio) * u + Math.sin(u * Math.PI) * (atajo.elevacionExtra || 0.65);
+  return { x: xAtajo, y: Math.max(0, yBase), u, ancho: atajo.ancho || 5.2 };
+}
+
+function evaluarAtajoEn(mapa, x, z) {
+  if (!mapa || !Array.isArray(mapa.atajos) || mapa.atajos.length === 0) {
+    return { enAtajo: false, atajo: null, centroX: 0, alturaY: 0, friccion: 0.8 };
+  }
+  for (const atajo of mapa.atajos) {
+    if (z <= atajo.zInicio + 2 && z >= atajo.zFin - 2) {
+      const pt = calcularCentroAtajo(mapa, atajo, z);
+      if (Math.abs(x - pt.x) <= pt.ancho * 0.5 + 0.85) {
+        return {
+          enAtajo: true,
+          atajo,
+          centroX: pt.x,
+          alturaY: pt.y,
+          friccion: resolverFriccionAtajo(atajo.superficie)
+        };
+      }
+    }
+  }
+  return { enAtajo: false, atajo: null, centroX: 0, alturaY: 0, friccion: 0.8 };
 }
 
 function calcularAlturaRampaMapa(mapa, x, z) {
@@ -780,18 +924,194 @@ function calcularAlturaRampaMapa(mapa, x, z) {
   return { altura: 0, enRampa: false };
 }
 
+function calcularAlturaSuperficieMapa(mapa, x, z) {
+  const yBase = calcularElevacionBaseMapa(mapa, z);
+  const rampaInfo = calcularAlturaRampaMapa(mapa, x, z);
+  return { altura: yBase + rampaInfo.altura, yBase, enRampa: rampaInfo.enRampa };
+}
+
+function calcularPendienteMapa(mapa, z) {
+  const zAd = z - 0.6;
+  const zAt = z + 0.6;
+  const cxAd = calcularCentroCarreteraMapa(mapa, zAd);
+  const cxAt = calcularCentroCarreteraMapa(mapa, zAt);
+  const yAd = calcularAlturaSuperficieMapa(mapa, cxAd, zAd).altura;
+  const yAt = calcularAlturaSuperficieMapa(mapa, cxAt, zAt).altura;
+  const ds = Math.hypot(cxAd - cxAt, 1.2);
+  return limitar(Math.atan2(yAd - yAt, ds), -0.38, 0.38);
+}
+
+function calcularDistanciaIntervalosZ(aMin, aMax, bMin, bMax) {
+  const loA = Math.min(aMin, aMax);
+  const hiA = Math.max(aMin, aMax);
+  const loB = Math.min(bMin, bMax);
+  const hiB = Math.max(bMin, bMax);
+  if (hiA >= loB && hiB >= loA) {
+    return 0;
+  }
+  return Math.max(loA - hiB, loB - hiA);
+}
+
+function estaEnExclusionPuesto(definicion, z, margen = ZONA_EXCLUSION_PUESTO_M) {
+  if (!definicion || !Array.isArray(definicion.puestosBase)) {
+    return false;
+  }
+  return definicion.puestosBase.some(p => Math.abs(z - p.z) < margen);
+}
+
+function obtenerIntervalosEstructura(definicion) {
+  const lista = [];
+  if (definicion && definicion.puente) {
+    lista.push({
+      tipo: 'puente',
+      id: 'puente',
+      zMin: Math.min(definicion.puente.zInicio, definicion.puente.zFin),
+      zMax: Math.max(definicion.puente.zInicio, definicion.puente.zFin)
+    });
+  }
+  if (definicion && Array.isArray(definicion.tramosTunel)) {
+    definicion.tramosTunel.forEach((tunel, idx) => {
+      lista.push({
+        tipo: 'tunel',
+        id: `tunel-${idx + 1}`,
+        zMin: Math.min(tunel.zInicio, tunel.zFin),
+        zMax: Math.max(tunel.zInicio, tunel.zFin)
+      });
+    });
+  }
+  if (definicion && Array.isArray(definicion.crucesTren)) {
+    definicion.crucesTren.forEach((cruce) => {
+      lista.push({
+        tipo: 'cruce-tren',
+        id: cruce.id,
+        zMin: cruce.z - 4,
+        zMax: cruce.z + 4
+      });
+    });
+  }
+  return lista;
+}
+
+function estaEnExclusionEstructura(definicion, z, margen = 12) {
+  const estructuras = obtenerIntervalosEstructura(definicion);
+  return estructuras.some(e => z >= e.zMin - margen && z <= e.zMax + margen);
+}
+
+export function validarAntiClippingMapa(definicion) {
+  const errores = [];
+  if (!definicion) {
+    return {
+      valido: false,
+      errores: ['Definicion de mapa ausente'],
+      mapaId: null,
+      margenPuestoM: ZONA_EXCLUSION_PUESTO_M,
+      margenEstructuraM: ZONA_EXCLUSION_ESTRUCTURA_M
+    };
+  }
+  const estructuras = obtenerIntervalosEstructura(definicion);
+  for (let i = 0; i < estructuras.length; i += 1) {
+    for (let j = i + 1; j < estructuras.length; j += 1) {
+      const a = estructuras[i];
+      const b = estructuras[j];
+      const dist = calcularDistanciaIntervalosZ(a.zMin, a.zMax, b.zMin, b.zMax);
+      if (dist < ZONA_EXCLUSION_ESTRUCTURA_M) {
+        errores.push(
+          `[${definicion.id}] Estructura ${a.id} y ${b.id} separadas solo ${dist.toFixed(1)}m (< ${ZONA_EXCLUSION_ESTRUCTURA_M}m)`
+        );
+      }
+    }
+  }
+
+  for (const puesto of definicion.puestosBase || []) {
+    for (const est of estructuras) {
+      const dist = calcularDistanciaIntervalosZ(puesto.z, puesto.z, est.zMin, est.zMax);
+      if (dist < ZONA_EXCLUSION_PUESTO_M) {
+        errores.push(
+          `[${definicion.id}] Puesto ${puesto.id} demasiado cerca de ${est.id} (${dist.toFixed(1)}m < ${ZONA_EXCLUSION_PUESTO_M}m)`
+        );
+      }
+    }
+    for (const obs of definicion.obstaculos || []) {
+      const dist = Math.abs(obs.z - puesto.z);
+      if (dist < ZONA_EXCLUSION_PUESTO_M) {
+        errores.push(
+          `[${definicion.id}] Obstaculo ${obs.tipo} en z=${obs.z} invade zona de exclusion de Puesto ${puesto.id} (${dist.toFixed(1)}m < ${ZONA_EXCLUSION_PUESTO_M}m)`
+        );
+      }
+    }
+    for (const bar of definicion.barrerasMoviles || []) {
+      const dist = Math.abs(bar.z - puesto.z);
+      if (dist < ZONA_EXCLUSION_PUESTO_M) {
+        errores.push(`[${definicion.id}] Barrera ${bar.id} invade exclusion de Puesto ${puesto.id}`);
+      }
+    }
+    for (const pel of definicion.peligrosEspeciales || []) {
+      const dist = Math.abs(pel.z - puesto.z);
+      if (dist < ZONA_EXCLUSION_PUESTO_M) {
+        errores.push(`[${definicion.id}] Peligro ${pel.id} invade exclusion de Puesto ${puesto.id}`);
+      }
+    }
+    for (const rampa of definicion.rampas || []) {
+      const dist = calcularDistanciaIntervalosZ(puesto.z, puesto.z, rampa.zCentro - rampa.largo * 0.5, rampa.zCentro + rampa.largo * 0.5);
+      if (dist < ZONA_EXCLUSION_PUESTO_M) {
+        errores.push(`[${definicion.id}] Rampa en z=${rampa.zCentro} invade exclusion de Puesto ${puesto.id}`);
+      }
+    }
+    for (const bache of definicion.zonasBaches || []) {
+      const dist = calcularDistanciaIntervalosZ(puesto.z, puesto.z, bache.zFin, bache.zInicio);
+      if (dist < ZONA_EXCLUSION_PUESTO_M) {
+        errores.push(`[${definicion.id}] Zona de baches ${bache.id} invade exclusion de Puesto ${puesto.id}`);
+      }
+    }
+    for (const prec of definicion.tramosPrecipicio || []) {
+      const dist = calcularDistanciaIntervalosZ(puesto.z, puesto.z, prec.zFin, prec.zInicio);
+      if (dist < ZONA_EXCLUSION_PUESTO_M) {
+        errores.push(`[${definicion.id}] Precipicio ${prec.id} invade exclusion de Puesto ${puesto.id}`);
+      }
+    }
+    for (const atajo of definicion.atajos || []) {
+      const dist = calcularDistanciaIntervalosZ(puesto.z, puesto.z, atajo.zFin, atajo.zInicio);
+      if (dist < ZONA_EXCLUSION_PUESTO_M) {
+        errores.push(`[${definicion.id}] Atajo ${atajo.id} invade exclusion de Puesto ${puesto.id}`);
+      }
+    }
+  }
+
+  for (const obs of definicion.obstaculos || []) {
+    for (const cruce of definicion.crucesTren || []) {
+      if (Math.abs(obs.z - cruce.z) < 12) {
+        errores.push(`[${definicion.id}] Obstaculo ${obs.tipo} en z=${obs.z} demasiado cerca de cruce tren ${cruce.id}`);
+      }
+    }
+  }
+
+  return {
+    valido: errores.length === 0,
+    errores,
+    mapaId: definicion.id,
+    margenPuestoM: ZONA_EXCLUSION_PUESTO_M,
+    margenEstructuraM: ZONA_EXCLUSION_ESTRUCTURA_M,
+    estructuras
+  };
+}
+
 function construirPuestosDeMapa(mapa) {
   return mapa.puestosBase.map(base => {
     const cx = calcularCentroCarreteraMapa(mapa, base.z);
-    const x = limitar(cx + base.lado * (ANCHO_CARRETERA * 0.5 + 3.4), -11.4, 11.4);
+    const y = calcularElevacionBaseMapa(mapa, base.z);
+    const x = limitar(cx + base.lado * (ANCHO_CARRETERA * 0.5 + 4.8), -26.5, 26.5);
     return {
       id: base.id,
       nombre: base.nombre,
       color: COLOR_PENDIENTE,
       lado: base.lado,
       x: Number(x.toFixed(2)),
+      y: Number(y.toFixed(2)),
       z: base.z,
-      radio: base.radio || 4.6
+      radio: base.radio || 4.8,
+      bahiaAncho: ANCHO_CARRETERA * 0.5 + 9.4,
+      bahiaLargo: 30,
+      zonaExclusionM: ZONA_EXCLUSION_PUESTO_M
     };
   });
 }
@@ -809,12 +1129,33 @@ const DEFINICIONES_MAPAS = [
     dificultad: 'Normal',
     descripcion: 'Puestos de feria coloridos, llamas cruzando, perros callejeros, puente de piedra/colgante y cielo soleado.',
     semilla: 107,
-    puente: { zInicio: -120, zFin: -160, ancho: ANCHO_CARRETERA + 2.4, tipo: 'colgante' },
-    amplitudPre: 2.8,
-    frecuenciaPre: 2.0,
-    amplitudPost: 3.1,
-    frecuenciaPost: 2.0,
+    puente: { zInicio: -320, zFin: -380, ancho: ANCHO_CARRETERA + 2.4, tipo: 'colgante' },
+    amplitudPre: 3.4,
+    frecuenciaPre: 2.5,
+    amplitudPost: 3.8,
+    frecuenciaPost: 2.5,
     fasePost: 0.35,
+    curvasEspecificas: [
+      { tipo: 'ese', zInicio: -55, zFin: -145, amplitud: 7.5, direccion: 1, ciclos: 1 },
+      { tipo: 'horquilla', zInicio: -405, zFin: -472, amplitud: 11.0, direccion: -1 },
+      { tipo: 'ese', zInicio: -555, zFin: -665, amplitud: 8.5, direccion: 1, ciclos: 1.5 }
+    ],
+    perfilElevacion: [
+      { zInicio: -45, zFin: -155, alto: 8.5, perfil: 'colina' },
+      { zInicio: -400, zFin: -475, alto: 10.0, perfil: 'meseta' },
+      { zInicio: -550, zFin: -675, alto: 11.5, perfil: 'doble-cresta' }
+    ],
+    tramosPrecipicio: [
+      { id: 'precipicio-valle-1', zInicio: -410, zFin: -470, lado: 1, profundidad: 14 }
+    ],
+    zonasBaches: [
+      { id: 'baches-valle-1', zInicio: -82, zFin: -128, intensidad: 0.72, frecuencia: 2.2 },
+      { id: 'baches-valle-2', zInicio: -575, zFin: -635, intensidad: 0.8, frecuencia: 2.5 }
+    ],
+    atajos: [
+      { id: 'atajo-valle-1', nombre: 'Trocha del Pastor', zInicio: -228, zFin: -292, lado: -1, desvioMax: 10.5, ancho: 5.2, superficie: 'trocha' },
+      { id: 'atajo-valle-2', nombre: 'Sendero de la Chacra', zInicio: -555, zFin: -645, lado: 1, desvioMax: 11.0, ancho: 5.2, superficie: 'trocha' }
+    ],
     velocidadViento: 1.0,
     nieblaColor: 0x9ed8f5,
     nieblaDensidad: 0.0028,
@@ -870,31 +1211,35 @@ const DEFINICIONES_MAPAS = [
     crucesTren: [],
     peligrosEspeciales: [],
     traficoVivo: [
-      { id: 'llama-cruce-1', tipo: 'llama', categoria: 'fauna', z: -48, modo: 'cruce', velocidad: 1.85, fase: 0.4, amplitud: 4.8 },
-      { id: 'perro-callejero-1', tipo: 'perro', categoria: 'fauna', z: -92, modo: 'cruce', velocidad: 2.6, fase: 1.5, amplitud: 4.6 },
-      { id: 'llama-cruce-2', tipo: 'llama', categoria: 'fauna', z: -186, modo: 'cruce', velocidad: 1.75, fase: 2.3, amplitud: 4.8 },
-      { id: 'perro-callejero-2', tipo: 'perro', categoria: 'fauna', z: -244, modo: 'cruce', velocidad: 2.75, fase: 0.9, amplitud: 4.5 },
-      { id: 'auto-lento-valle-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -60, carril: 1.8, velocidad: 5.2, sentido: -1, zMin: -112, zMax: -18 }
+      { id: 'llama-cruce-1', tipo: 'llama', categoria: 'fauna', z: -64, modo: 'cruce', velocidad: 1.85, fase: 0.4, amplitud: 4.8 },
+      { id: 'perro-callejero-1', tipo: 'perro', categoria: 'fauna', z: -136, modo: 'cruce', velocidad: 2.6, fase: 1.5, amplitud: 4.6 },
+      { id: 'llama-cruce-2', tipo: 'llama', categoria: 'fauna', z: -262, modo: 'cruce', velocidad: 1.75, fase: 2.3, amplitud: 4.8 },
+      { id: 'perro-callejero-2', tipo: 'perro', categoria: 'fauna', z: -454, modo: 'cruce', velocidad: 2.75, fase: 0.9, amplitud: 4.5 },
+      { id: 'llama-cruce-3', tipo: 'llama', categoria: 'fauna', z: -624, modo: 'cruce', velocidad: 1.9, fase: 1.1, amplitud: 4.7 },
+      { id: 'auto-lento-valle-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -120, carril: 1.8, velocidad: 5.2, sentido: -1, zMin: -300, zMax: -24 },
+      { id: 'auto-lento-valle-2', tipo: 'auto-lento', categoria: 'vehiculo', z: -580, carril: -1.8, velocidad: 5.5, sentido: 1, zMin: -682, zMax: -410 }
     ],
     puestosBase: [
-      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -70, radio: 4.6 },
-      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -200, radio: 4.6 },
-      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -290, radio: 4.6 }
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -190, radio: 4.8 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -510, radio: 4.8 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -712, radio: 4.8 }
     ],
     obstaculos: [
-      { tipo: 'roca', offsetX: -2.1, z: -30 },
-      { tipo: 'barril', offsetX: 2.4, z: -44 },
-      { tipo: 'roca', offsetX: 1.9, z: -55 },
-      { tipo: 'tronco', offsetX: -1.6, z: -86, rotacionY: 0.14 },
-      { tipo: 'barril', offsetX: 2.2, z: -102 },
-      { tipo: 'barril', offsetX: -1.9, z: -135 },
-      { tipo: 'roca', offsetX: 1.8, z: -149 },
-      { tipo: 'roca', offsetX: -2.3, z: -176 },
-      { tipo: 'tronco', offsetX: 1.6, z: -218, rotacionY: -0.16 },
-      { tipo: 'barril', offsetX: -2.2, z: -234 },
-      { tipo: 'roca', offsetX: 2.1, z: -252 },
-      { tipo: 'barril', offsetX: -2.0, z: -270 },
-      { tipo: 'roca', offsetX: -1.8, z: -306 }
+      { tipo: 'roca', offsetX: -2.1, z: -38 },
+      { tipo: 'barril', offsetX: 2.4, z: -68 },
+      { tipo: 'roca', offsetX: 1.9, z: -110 },
+      { tipo: 'tronco', offsetX: -1.6, z: -148, rotacionY: 0.14 },
+      { tipo: 'barril', offsetX: 2.2, z: -238 },
+      { tipo: 'roca', offsetX: -2.0, z: -276 },
+      { tipo: 'barril', offsetX: -1.9, z: -342 },
+      { tipo: 'roca', offsetX: 1.8, z: -362 },
+      { tipo: 'roca', offsetX: -2.3, z: -424 },
+      { tipo: 'tronco', offsetX: 1.6, z: -456, rotacionY: -0.16 },
+      { tipo: 'barril', offsetX: -2.2, z: -552 },
+      { tipo: 'roca', offsetX: 2.1, z: -592 },
+      { tipo: 'barril', offsetX: -2.0, z: -634 },
+      { tipo: 'roca', offsetX: 1.9, z: -672 },
+      { tipo: 'barril', offsetX: -1.8, z: -744 }
     ]
   },
   {
@@ -909,12 +1254,34 @@ const DEFINICIONES_MAPAS = [
     dificultad: 'Media',
     descripcion: 'Puente colgante extenso sobre el abismo con ráfagas de viento lateral visibles y desprendimientos anunciados.',
     semilla: 151,
-    puente: { zInicio: -96, zFin: -204, ancho: ANCHO_CARRETERA + 1.4, tipo: 'colgante' },
-    amplitudPre: 2.2,
-    frecuenciaPre: 1.5,
-    amplitudPost: 2.6,
-    frecuenciaPost: 2.0,
+    puente: { zInicio: -300, zFin: -420, ancho: ANCHO_CARRETERA + 1.4, tipo: 'colgante' },
+    amplitudPre: 2.8,
+    frecuenciaPre: 2.0,
+    amplitudPost: 3.2,
+    frecuenciaPost: 2.2,
     fasePost: 0.7,
+    curvasEspecificas: [
+      { tipo: 'horquilla', zInicio: -65, zFin: -145, amplitud: 12.5, direccion: -1 },
+      { tipo: 'ese', zInicio: -442, zFin: -502, amplitud: 9.0, direccion: 1, ciclos: 1 },
+      { tipo: 'horquilla', zInicio: -580, zFin: -670, amplitud: 13.0, direccion: 1 }
+    ],
+    perfilElevacion: [
+      { zInicio: -50, zFin: -155, alto: 12.0, perfil: 'meseta' },
+      { zInicio: -440, zFin: -505, alto: 9.5, perfil: 'colina' },
+      { zInicio: -570, zFin: -680, alto: 14.0, perfil: 'meseta' }
+    ],
+    tramosPrecipicio: [
+      { id: 'precipicio-abismo-1', zInicio: -70, zFin: -140, lado: 1, profundidad: 16 },
+      { id: 'precipicio-abismo-2', zInicio: -585, zFin: -665, lado: -1, profundidad: 16 }
+    ],
+    zonasBaches: [
+      { id: 'baches-abismo-1', zInicio: -222, zFin: -268, intensidad: 0.78, frecuencia: 2.4 },
+      { id: 'baches-abismo-2', zInicio: -572, zFin: -620, intensidad: 0.85, frecuencia: 2.7 }
+    ],
+    atajos: [
+      { id: 'atajo-abismo-1', nombre: 'Cornisa del Cóndor', zInicio: -220, zFin: -275, lado: -1, desvioMax: 10.0, ancho: 5.0, superficie: 'piedra' },
+      { id: 'atajo-abismo-2', nombre: 'Corte del Ventarrón', zInicio: -575, zFin: -668, lado: 1, desvioMax: 12.0, ancho: 5.0, superficie: 'roca' }
+    ],
     velocidadViento: 2.65,
     nieblaColor: 0xe69f73,
     nieblaDensidad: 0.0033,
@@ -965,30 +1332,39 @@ const DEFINICIONES_MAPAS = [
     tramosCharcos: [],
     tramosBarro: [],
     tramosTunel: [],
-    rampas: [{ zCentro: -60, largo: 14, alto: 0.95 }],
+    rampas: [
+      { zCentro: -245, largo: 16, alto: 1.05 },
+      { zCentro: -468, largo: 16, alto: 1.15 }
+    ],
     barrerasMoviles: [],
     crucesTren: [],
     peligrosEspeciales: [
-      { id: 'desprendimiento-1', tipo: 'desprendimiento', z: -42, offsetX: -1.6, periodo: 5.2, fase: 0.2 },
-      { id: 'desprendimiento-2', tipo: 'desprendimiento', z: -224, offsetX: 1.7, periodo: 4.8, fase: 2.1 },
-      { id: 'desprendimiento-3', tipo: 'desprendimiento', z: -268, offsetX: -1.2, periodo: 5.5, fase: 3.4 }
+      { id: 'desprendimiento-1', tipo: 'desprendimiento', z: -52, offsetX: -1.6, periodo: 5.2, fase: 0.2 },
+      { id: 'desprendimiento-2', tipo: 'desprendimiento', z: -258, offsetX: 1.7, periodo: 4.8, fase: 2.1 },
+      { id: 'desprendimiento-3', tipo: 'desprendimiento', z: -478, offsetX: -1.3, periodo: 5.1, fase: 1.1 },
+      { id: 'desprendimiento-4', tipo: 'desprendimiento', z: -640, offsetX: -1.2, periodo: 5.5, fase: 3.4 }
     ],
     traficoVivo: [
-      { id: 'auto-abismo-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -135, carril: 1.6, velocidad: 4.8, sentido: -1, zMin: -198, zMax: -104 },
-      { id: 'llama-abismo-1', tipo: 'llama', categoria: 'fauna', z: -242, modo: 'cruce', velocidad: 1.8, fase: 1.2, amplitud: 4.6 }
+      { id: 'auto-abismo-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -345, carril: 1.6, velocidad: 4.8, sentido: -1, zMin: -412, zMax: -308 },
+      { id: 'llama-abismo-1', tipo: 'llama', categoria: 'fauna', z: -232, modo: 'cruce', velocidad: 1.8, fase: 1.2, amplitud: 4.6 },
+      { id: 'llama-abismo-2', tipo: 'llama', categoria: 'fauna', z: -612, modo: 'cruce', velocidad: 1.9, fase: 0.5, amplitud: 4.4 }
     ],
     puestosBase: [
-      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -76, radio: 4.6 },
-      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -222, radio: 4.6 },
-      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -294, radio: 4.6 }
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -185, radio: 4.8 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -535, radio: 4.8 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -714, radio: 4.8 }
     ],
     obstaculos: [
-      { tipo: 'roca', offsetX: 2.0, z: -28 },
-      { tipo: 'barril', offsetX: -1.8, z: -116 },
-      { tipo: 'barril', offsetX: 1.9, z: -148 },
-      { tipo: 'roca', offsetX: -1.7, z: -176 },
-      { tipo: 'tronco', offsetX: 1.5, z: -250, rotacionY: 0.12 },
-      { tipo: 'roca', offsetX: -2.0, z: -280 }
+      { tipo: 'roca', offsetX: 2.0, z: -36 },
+      { tipo: 'barril', offsetX: -1.9, z: -102 },
+      { tipo: 'roca', offsetX: 1.8, z: -148 },
+      { tipo: 'barril', offsetX: -1.8, z: -328 },
+      { tipo: 'barril', offsetX: 1.9, z: -362 },
+      { tipo: 'roca', offsetX: -1.7, z: -396 },
+      { tipo: 'tronco', offsetX: 1.5, z: -454, rotacionY: 0.12 },
+      { tipo: 'roca', offsetX: -2.0, z: -598 },
+      { tipo: 'barril', offsetX: 1.9, z: -672 },
+      { tipo: 'roca', offsetX: -1.8, z: -746 }
     ]
   },
   {
@@ -1003,12 +1379,33 @@ const DEFINICIONES_MAPAS = [
     dificultad: 'Media',
     descripcion: 'Placas de hielo de baja fricción, camiones quitanieves en circulación, bolas de nieve rodando y rampas heladas.',
     semilla: 211,
-    puente: { zInicio: -116, zFin: -164, ancho: ANCHO_CARRETERA - 0.6, tipo: 'metalico' },
-    amplitudPre: 2.4,
-    frecuenciaPre: 1.5,
-    amplitudPost: 2.9,
-    frecuenciaPost: 2.0,
+    puente: { zInicio: -325, zFin: -385, ancho: ANCHO_CARRETERA - 0.6, tipo: 'metalico' },
+    amplitudPre: 2.9,
+    frecuenciaPre: 2.0,
+    amplitudPost: 3.4,
+    frecuenciaPost: 2.4,
     fasePost: 1.1,
+    curvasEspecificas: [
+      { tipo: 'ese', zInicio: -50, zFin: -155, amplitud: 9.5, direccion: 1, ciclos: 1.5 },
+      { tipo: 'horquilla', zInicio: -415, zFin: -482, amplitud: 13.0, direccion: 1 },
+      { tipo: 'ese', zInicio: -565, zFin: -675, amplitud: 10.5, direccion: -1, ciclos: 1.5 }
+    ],
+    perfilElevacion: [
+      { zInicio: -45, zFin: -162, alto: 13.5, perfil: 'colina' },
+      { zInicio: -410, zFin: -485, alto: 15.0, perfil: 'meseta' },
+      { zInicio: -555, zFin: -680, alto: 16.0, perfil: 'doble-cresta' }
+    ],
+    tramosPrecipicio: [
+      { id: 'precipicio-nevado-1', zInicio: -420, zFin: -478, lado: -1, profundidad: 15 }
+    ],
+    zonasBaches: [
+      { id: 'baches-nevado-1', zInicio: -102, zFin: -148, intensidad: 0.74, frecuencia: 2.3 },
+      { id: 'baches-nevado-2', zInicio: -575, zFin: -628, intensidad: 0.82, frecuencia: 2.6 }
+    ],
+    atajos: [
+      { id: 'atajo-nevado-1', nombre: 'Desvío Glaciar', zInicio: -232, zFin: -292, lado: 1, desvioMax: 11.0, ancho: 5.2, superficie: 'hielo' },
+      { id: 'atajo-nevado-2', nombre: 'Paso de la Morrena', zInicio: -560, zFin: -655, lado: 1, desvioMax: 11.5, ancho: 5.0, superficie: 'piedra' }
+    ],
     velocidadViento: 1.45,
     nieblaColor: 0xcfe2f5,
     nieblaDensidad: 0.0032,
@@ -1056,44 +1453,48 @@ const DEFINICIONES_MAPAS = [
     conGuirnaldas: false,
     conLava: false,
     tramosHielo: [
-      { zInicio: -36, zFin: -64 },
-      { zInicio: -176, zFin: -214 },
-      { zInicio: -256, zFin: -284 }
+      { zInicio: -42, zFin: -95 },
+      { zInicio: -235, zFin: -290 },
+      { zInicio: -415, zFin: -475 },
+      { zInicio: -570, zFin: -665 }
     ],
     tramosCharcos: [],
     tramosBarro: [],
     tramosTunel: [],
     rampas: [
-      { zCentro: -90, largo: 14, alto: 1.1 },
-      { zCentro: -236, largo: 16, alto: 1.25 }
+      { zCentro: -260, largo: 16, alto: 1.15 },
+      { zCentro: -600, largo: 16, alto: 1.25 }
     ],
     barrerasMoviles: [],
     crucesTren: [],
     peligrosEspeciales: [
-      { id: 'bola-nieve-1', tipo: 'bola-nieve', z: -52, amplitud: 6.2, velocidad: 1.55, fase: 0.4 },
-      { id: 'bola-nieve-2', tipo: 'bola-nieve', z: -212, amplitud: 6.4, velocidad: 1.75, fase: 2.1 }
+      { id: 'bola-nieve-1', tipo: 'bola-nieve', z: -68, amplitud: 6.2, velocidad: 1.55, fase: 0.4 },
+      { id: 'bola-nieve-2', tipo: 'bola-nieve', z: -274, amplitud: 6.2, velocidad: 1.65, fase: 1.3 },
+      { id: 'bola-nieve-3', tipo: 'bola-nieve', z: -448, amplitud: 6.4, velocidad: 1.75, fase: 2.1 },
+      { id: 'bola-nieve-4', tipo: 'bola-nieve', z: -638, amplitud: 6.4, velocidad: 1.85, fase: 0.9 }
     ],
     traficoVivo: [
-      { id: 'quitanieves-1', tipo: 'quitanieves', categoria: 'vehiculo', z: -40, carril: -1.7, velocidad: 5.5, sentido: 1, zMin: -108, zMax: -20 },
-      { id: 'quitanieves-2', tipo: 'quitanieves', categoria: 'vehiculo', z: -260, carril: 1.7, velocidad: 5.2, sentido: -1, zMin: -282, zMax: -178 }
+      { id: 'quitanieves-1', tipo: 'quitanieves', categoria: 'vehiculo', z: -85, carril: -1.7, velocidad: 5.5, sentido: 1, zMin: -295, zMax: -24 },
+      { id: 'quitanieves-2', tipo: 'quitanieves', categoria: 'vehiculo', z: -590, carril: 1.7, velocidad: 5.2, sentido: -1, zMin: -682, zMax: -410 }
     ],
     puestosBase: [
-      { id: 1, nombre: 'PUESTO 1', lado: -1, z: -72, radio: 4.6 },
-      { id: 2, nombre: 'PUESTO 2', lado: 1, z: -196, radio: 4.6 },
-      { id: 3, nombre: 'PUESTO 3', lado: -1, z: -292, radio: 4.6 }
+      { id: 1, nombre: 'PUESTO 1', lado: -1, z: -195, radio: 4.8 },
+      { id: 2, nombre: 'PUESTO 2', lado: 1, z: -515, radio: 4.8 },
+      { id: 3, nombre: 'PUESTO 3', lado: -1, z: -712, radio: 4.8 }
     ],
     obstaculos: [
-      { tipo: 'roca', offsetX: 2.2, z: -28 },
-      { tipo: 'barril', offsetX: -2.1, z: -48 },
-      { tipo: 'roca', offsetX: 2.0, z: -60 },
-      { tipo: 'barril', offsetX: -2.0, z: -105 },
-      { tipo: 'barril', offsetX: 1.6, z: -132 },
-      { tipo: 'roca', offsetX: -1.6, z: -150 },
-      { tipo: 'roca', offsetX: 2.2, z: -182 },
-      { tipo: 'barril', offsetX: -2.3, z: -210 },
-      { tipo: 'tronco', offsetX: 1.5, z: -254, rotacionY: 0.12 },
-      { tipo: 'roca', offsetX: -2.1, z: -272 },
-      { tipo: 'barril', offsetX: 2.0, z: -306 }
+      { tipo: 'roca', offsetX: 2.2, z: -34 },
+      { tipo: 'barril', offsetX: -2.1, z: -84 },
+      { tipo: 'roca', offsetX: 2.0, z: -140 },
+      { tipo: 'barril', offsetX: -2.0, z: -242 },
+      { tipo: 'roca', offsetX: 1.9, z: -294 },
+      { tipo: 'barril', offsetX: 1.6, z: -342 },
+      { tipo: 'roca', offsetX: -1.6, z: -368 },
+      { tipo: 'roca', offsetX: 2.2, z: -428 },
+      { tipo: 'barril', offsetX: -2.3, z: -472 },
+      { tipo: 'tronco', offsetX: 1.5, z: -564, rotacionY: 0.12 },
+      { tipo: 'roca', offsetX: -2.1, z: -658 },
+      { tipo: 'barril', offsetX: 2.0, z: -744 }
     ]
   },
   {
@@ -1108,12 +1509,34 @@ const DEFINICIONES_MAPAS = [
     dificultad: 'Difícil',
     descripcion: 'Iluminación cálida de faroles bajo estrellas, autos imprudentes en sentido contrario y barreras móviles.',
     semilla: 317,
-    puente: { zInicio: -124, zFin: -162, ancho: ANCHO_CARRETERA + 1.2, tipo: 'piedra' },
-    amplitudPre: 3.9,
+    puente: { zInicio: -330, zFin: -380, ancho: ANCHO_CARRETERA + 1.2, tipo: 'piedra' },
+    amplitudPre: 4.2,
     frecuenciaPre: 3.0,
-    amplitudPost: 4.1,
+    amplitudPost: 4.5,
     frecuenciaPost: 3.0,
     fasePost: 0.6,
+    curvasEspecificas: [
+      { tipo: 'horquilla', zInicio: -48, zFin: -112, amplitud: 13.5, direccion: 1 },
+      { tipo: 'horquilla', zInicio: -115, zFin: -165, amplitud: 12.5, direccion: -1 },
+      { tipo: 'ese', zInicio: -410, zFin: -488, amplitud: 11.5, direccion: 1, ciclos: 2 },
+      { tipo: 'horquilla', zInicio: -565, zFin: -668, amplitud: 14.0, direccion: -1 }
+    ],
+    perfilElevacion: [
+      { zInicio: -42, zFin: -162, alto: 11.0, perfil: 'doble-cresta' },
+      { zInicio: -410, zFin: -490, alto: 12.5, perfil: 'colina' },
+      { zInicio: -560, zFin: -680, alto: 13.5, perfil: 'meseta' }
+    ],
+    tramosPrecipicio: [
+      { id: 'precipicio-canon-1', zInicio: -60, zFin: -145, lado: -1, profundidad: 15 },
+      { id: 'precipicio-canon-2', zInicio: -575, zFin: -665, lado: 1, profundidad: 15 }
+    ],
+    zonasBaches: [
+      { id: 'baches-canon-1', zInicio: -232, zFin: -282, intensidad: 0.8, frecuencia: 2.6 },
+      { id: 'baches-canon-2', zInicio: -425, zFin: -472, intensidad: 0.85, frecuencia: 2.8 }
+    ],
+    atajos: [
+      { id: 'atajo-canon-1', nombre: 'Callejón de los Faroles', zInicio: -228, zFin: -298, lado: -1, desvioMax: 11.5, ancho: 5.0, superficie: 'piedra' }
+    ],
     velocidadViento: 0.85,
     nieblaColor: 0x1b2440,
     nieblaDensidad: 0.0038,
@@ -1166,32 +1589,35 @@ const DEFINICIONES_MAPAS = [
     tramosTunel: [],
     rampas: [],
     barrerasMoviles: [
-      { id: 'barrera #1', z: -56, amplitud: 2.1, velocidad: 1.55, fase: 0 },
-      { id: 'barrera #2', z: -190, amplitud: 2.15, velocidad: 1.8, fase: 1.7 },
-      { id: 'barrera #3', z: -258, amplitud: 2.1, velocidad: 2.05, fase: 3.1 }
+      { id: 'barrera #1', z: -76, amplitud: 2.1, velocidad: 1.55, fase: 0 },
+      { id: 'barrera #2', z: -258, amplitud: 2.15, velocidad: 1.8, fase: 1.7 },
+      { id: 'barrera #3', z: -455, amplitud: 2.15, velocidad: 1.95, fase: 2.4 },
+      { id: 'barrera #4', z: -622, amplitud: 2.1, velocidad: 2.05, fase: 3.1 }
     ],
     crucesTren: [],
     peligrosEspeciales: [],
     traficoVivo: [
-      { id: 'auto-contrario-1', tipo: 'auto-contrario', categoria: 'vehiculo', z: -96, carril: -1.8, velocidad: 9.8, sentido: 1, zMin: -116, zMax: -20 },
-      { id: 'auto-contrario-2', tipo: 'auto-contrario', categoria: 'vehiculo', z: -268, carril: 1.8, velocidad: 10.2, sentido: 1, zMin: -286, zMax: -172 }
+      { id: 'auto-contrario-1', tipo: 'auto-contrario', categoria: 'vehiculo', z: -135, carril: -1.8, velocidad: 9.8, sentido: 1, zMin: -302, zMax: -24 },
+      { id: 'auto-contrario-2', tipo: 'auto-contrario', categoria: 'vehiculo', z: -596, carril: 1.8, velocidad: 10.2, sentido: 1, zMin: -684, zMax: -412 }
     ],
     puestosBase: [
-      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -78, radio: 4.6 },
-      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -214, radio: 4.6 },
-      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -292, radio: 4.6 }
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -195, radio: 4.8 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -520, radio: 4.8 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -714, radio: 4.8 }
     ],
     obstaculos: [
-      { tipo: 'barril', offsetX: -2.2, z: -30 },
-      { tipo: 'roca', offsetX: 2.0, z: -42 },
-      { tipo: 'tronco', offsetX: -1.5, z: -98, rotacionY: -0.15 },
-      { tipo: 'barril', offsetX: 2.1, z: -112 },
-      { tipo: 'roca', offsetX: -1.8, z: -138 },
-      { tipo: 'barril', offsetX: 1.9, z: -152 },
-      { tipo: 'roca', offsetX: 2.2, z: -174 },
-      { tipo: 'barril', offsetX: -2.1, z: -234 },
-      { tipo: 'roca', offsetX: 1.9, z: -274 },
-      { tipo: 'tronco', offsetX: -1.5, z: -306, rotacionY: 0.1 }
+      { tipo: 'barril', offsetX: -2.2, z: -36 },
+      { tipo: 'roca', offsetX: 2.0, z: -102 },
+      { tipo: 'tronco', offsetX: -1.5, z: -152, rotacionY: -0.15 },
+      { tipo: 'barril', offsetX: 2.1, z: -236 },
+      { tipo: 'roca', offsetX: -2.0, z: -292 },
+      { tipo: 'roca', offsetX: -1.8, z: -346 },
+      { tipo: 'barril', offsetX: 1.9, z: -368 },
+      { tipo: 'roca', offsetX: 2.2, z: -420 },
+      { tipo: 'barril', offsetX: -2.1, z: -482 },
+      { tipo: 'roca', offsetX: 1.9, z: -576 },
+      { tipo: 'barril', offsetX: -2.0, z: -662 },
+      { tipo: 'tronco', offsetX: -1.5, z: -746, rotacionY: 0.1 }
     ]
   },
   {
@@ -1206,12 +1632,34 @@ const DEFINICIONES_MAPAS = [
     dificultad: 'Media',
     descripcion: 'Lluvia 3D constante, charcos con aquaplaning, lodo en bordes, vegetación tropical densa y fauna cruzando la vía.',
     semilla: 409,
-    puente: { zInicio: -122, zFin: -162, ancho: ANCHO_CARRETERA + 1.8, tipo: 'colgante' },
-    amplitudPre: 3.2,
+    puente: { zInicio: -325, zFin: -375, ancho: ANCHO_CARRETERA + 1.8, tipo: 'colgante' },
+    amplitudPre: 2.8,
     frecuenciaPre: 2.2,
-    amplitudPost: 3.4,
+    amplitudPost: 3.6,
     frecuenciaPost: 2.4,
     fasePost: 0.5,
+    curvasEspecificas: [
+      { tipo: 'ese', zInicio: -72, zFin: -162, amplitud: 10.5, direccion: -1, ciclos: 1.5 },
+      { tipo: 'horquilla', zInicio: -408, zFin: -480, amplitud: 12.0, direccion: 1 },
+      { tipo: 'ese', zInicio: -560, zFin: -672, amplitud: 11.0, direccion: -1, ciclos: 2 }
+    ],
+    perfilElevacion: [
+      { zInicio: -72, zFin: -162, alto: 9.5, perfil: 'colina' },
+      { zInicio: -408, zFin: -482, alto: 11.0, perfil: 'meseta' },
+      { zInicio: -555, zFin: -678, alto: 12.0, perfil: 'doble-cresta' }
+    ],
+    tramosPrecipicio: [
+      { id: 'precipicio-selva-1', zInicio: -415, zFin: -475, lado: -1, profundidad: 14 }
+    ],
+    zonasBaches: [
+      { id: 'baches-selva-1', zInicio: -95, zFin: -145, intensidad: 0.88, frecuencia: 2.8 },
+      { id: 'baches-selva-2', zInicio: -232, zFin: -282, intensidad: 0.9, frecuencia: 3.0 },
+      { id: 'baches-selva-3', zInicio: -578, zFin: -642, intensidad: 0.92, frecuencia: 2.9 }
+    ],
+    atajos: [
+      { id: 'atajo-selva-1', nombre: 'Trocha del Helecho', zInicio: -228, zFin: -294, lado: -1, desvioMax: 11.0, ancho: 5.2, superficie: 'trocha' },
+      { id: 'atajo-selva-2', nombre: 'Vado de la Quebrada', zInicio: -555, zFin: -655, lado: 1, desvioMax: 11.5, ancho: 5.2, superficie: 'trocha' }
+    ],
     velocidadViento: 1.35,
     nieblaColor: 0x3b635a,
     nieblaDensidad: 0.0044,
@@ -1260,13 +1708,14 @@ const DEFINICIONES_MAPAS = [
     conLava: false,
     tramosHielo: [],
     tramosCharcos: [
-      { zInicio: -34, zFin: -58 },
-      { zInicio: -178, zFin: -206 },
-      { zInicio: -252, zFin: -278 }
+      { zInicio: -32, zFin: -64 },
+      { zInicio: -240, zFin: -280 },
+      { zInicio: -420, zFin: -468 },
+      { zInicio: -585, zFin: -638 }
     ],
     tramosBarro: [
-      { zInicio: -20, zFin: -115 },
-      { zInicio: -168, zFin: -310 }
+      { zInicio: -22, zFin: -315 },
+      { zInicio: -385, zFin: -740 }
     ],
     tramosTunel: [],
     rampas: [],
@@ -1274,25 +1723,29 @@ const DEFINICIONES_MAPAS = [
     crucesTren: [],
     peligrosEspeciales: [],
     traficoVivo: [
-      { id: 'fauna-selva-1', tipo: 'llama', categoria: 'fauna', z: -50, modo: 'cruce', velocidad: 2.1, fase: 0.2, amplitud: 4.9 },
-      { id: 'perro-selva-1', tipo: 'perro', categoria: 'fauna', z: -98, modo: 'cruce', velocidad: 2.8, fase: 1.9, amplitud: 4.7 },
-      { id: 'fauna-selva-2', tipo: 'llama', categoria: 'fauna', z: -224, modo: 'cruce', velocidad: 2.0, fase: 1.1, amplitud: 4.8 },
-      { id: 'auto-selva-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -240, carril: 1.8, velocidad: 4.9, sentido: -1, zMin: -282, zMax: -176 }
+      { id: 'fauna-selva-1', tipo: 'llama', categoria: 'fauna', z: -84, modo: 'cruce', velocidad: 2.1, fase: 0.2, amplitud: 4.9 },
+      { id: 'perro-selva-1', tipo: 'perro', categoria: 'fauna', z: -260, modo: 'cruce', velocidad: 2.8, fase: 1.9, amplitud: 4.7 },
+      { id: 'fauna-selva-2', tipo: 'llama', categoria: 'fauna', z: -454, modo: 'cruce', velocidad: 2.0, fase: 1.1, amplitud: 4.8 },
+      { id: 'perro-selva-2', tipo: 'perro', categoria: 'fauna', z: -618, modo: 'cruce', velocidad: 2.6, fase: 0.7, amplitud: 4.6 },
+      { id: 'auto-selva-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -570, carril: 1.8, velocidad: 4.9, sentido: -1, zMin: -682, zMax: -412 }
     ],
     puestosBase: [
-      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -74, radio: 4.6 },
-      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -202, radio: 4.6 },
-      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -292, radio: 4.6 }
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -195, radio: 4.8 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -515, radio: 4.8 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -714, radio: 4.8 }
     ],
     obstaculos: [
-      { tipo: 'tronco', offsetX: -1.7, z: -38, rotacionY: 0.16 },
-      { tipo: 'roca', offsetX: 2.2, z: -64 },
-      { tipo: 'barril', offsetX: -2.0, z: -108 },
-      { tipo: 'tronco', offsetX: 1.6, z: -140, rotacionY: -0.14 },
-      { tipo: 'roca', offsetX: -2.1, z: -186 },
-      { tipo: 'tronco', offsetX: 1.7, z: -236, rotacionY: 0.12 },
-      { tipo: 'barril', offsetX: -2.0, z: -268 },
-      { tipo: 'roca', offsetX: 1.9, z: -304 }
+      { tipo: 'tronco', offsetX: -1.7, z: -78, rotacionY: 0.16 },
+      { tipo: 'roca', offsetX: 2.2, z: -124 },
+      { tipo: 'barril', offsetX: -2.0, z: -242 },
+      { tipo: 'roca', offsetX: 2.0, z: -292 },
+      { tipo: 'tronco', offsetX: 1.6, z: -348, rotacionY: -0.14 },
+      { tipo: 'roca', offsetX: -2.1, z: -424 },
+      { tipo: 'tronco', offsetX: 1.7, z: -472, rotacionY: 0.12 },
+      { tipo: 'barril', offsetX: -2.0, z: -572 },
+      { tipo: 'roca', offsetX: 2.1, z: -626 },
+      { tipo: 'tronco', offsetX: -1.7, z: -672, rotacionY: -0.12 },
+      { tipo: 'roca', offsetX: 1.9, z: -746 }
     ]
   },
   {
@@ -1307,12 +1760,34 @@ const DEFINICIONES_MAPAS = [
     dificultad: 'Normal',
     descripcion: 'Curvas peraltadas sobre arena dorada, palmeras costeras, viento con polvo dorado y rampas naturales de salto.',
     semilla: 523,
-    puente: { zInicio: -120, zFin: -158, ancho: ANCHO_CARRETERA + 2.2, tipo: 'piedra' },
-    amplitudPre: 3.6,
-    frecuenciaPre: 2.0,
-    amplitudPost: 3.8,
-    frecuenciaPost: 2.2,
+    puente: { zInicio: -325, zFin: -375, ancho: ANCHO_CARRETERA + 2.2, tipo: 'piedra' },
+    amplitudPre: 3.8,
+    frecuenciaPre: 2.2,
+    amplitudPost: 4.1,
+    frecuenciaPost: 2.4,
     fasePost: 0.9,
+    curvasEspecificas: [
+      { tipo: 'peraltada', zInicio: -45, zFin: -158, amplitud: 13.0, direccion: 1 },
+      { tipo: 'ese', zInicio: -230, zFin: -298, amplitud: 9.5, direccion: -1, ciclos: 1 },
+      { tipo: 'peraltada', zInicio: -405, zFin: -482, amplitud: 14.0, direccion: -1 },
+      { tipo: 'horquilla', zInicio: -558, zFin: -670, amplitud: 12.5, direccion: 1 }
+    ],
+    perfilElevacion: [
+      { zInicio: -45, zFin: -162, alto: 10.5, perfil: 'doble-cresta' },
+      { zInicio: -405, zFin: -485, alto: 11.5, perfil: 'colina' },
+      { zInicio: -555, zFin: -680, alto: 13.0, perfil: 'doble-cresta' }
+    ],
+    tramosPrecipicio: [
+      { id: 'precipicio-dunas-1', zInicio: -568, zFin: -658, lado: -1, profundidad: 14 }
+    ],
+    zonasBaches: [
+      { id: 'baches-dunas-1', zInicio: -85, zFin: -138, intensidad: 0.72, frecuencia: 2.5 },
+      { id: 'baches-dunas-2', zInicio: -425, zFin: -472, intensidad: 0.78, frecuencia: 2.7 }
+    ],
+    atajos: [
+      { id: 'atajo-dunas-1', nombre: 'Cresta de la Duna', zInicio: -228, zFin: -295, lado: 1, desvioMax: 12.0, ancho: 5.6, superficie: 'arena' },
+      { id: 'atajo-dunas-2', nombre: 'Atajo del Oasis', zInicio: -555, zFin: -650, lado: 1, desvioMax: 12.0, ancho: 5.6, superficie: 'arena' }
+    ],
     velocidadViento: 1.85,
     nieblaColor: 0xf9db9c,
     nieblaDensidad: 0.0026,
@@ -1364,29 +1839,34 @@ const DEFINICIONES_MAPAS = [
     tramosBarro: [],
     tramosTunel: [],
     rampas: [
-      { zCentro: -54, largo: 16, alto: 1.2 },
-      { zCentro: -186, largo: 16, alto: 1.3 },
-      { zCentro: -260, largo: 15, alto: 1.15 }
+      { zCentro: -102, largo: 16, alto: 1.25 },
+      { zCentro: -262, largo: 16, alto: 1.35 },
+      { zCentro: -450, largo: 16, alto: 1.3 },
+      { zCentro: -620, largo: 16, alto: 1.25 }
     ],
     barrerasMoviles: [],
     crucesTren: [],
     peligrosEspeciales: [],
     traficoVivo: [
-      { id: 'auto-dunas-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -88, carril: 1.8, velocidad: 6.2, sentido: -1, zMin: -112, zMax: -24 },
-      { id: 'perro-dunas-1', tipo: 'perro', categoria: 'fauna', z: -222, modo: 'cruce', velocidad: 2.5, fase: 0.7, amplitud: 4.6 }
+      { id: 'auto-dunas-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -130, carril: 1.8, velocidad: 6.2, sentido: -1, zMin: -298, zMax: -24 },
+      { id: 'perro-dunas-1', tipo: 'perro', categoria: 'fauna', z: -432, modo: 'cruce', velocidad: 2.5, fase: 0.7, amplitud: 4.6 },
+      { id: 'auto-dunas-2', tipo: 'auto-lento', categoria: 'vehiculo', z: -580, carril: -1.8, velocidad: 6.0, sentido: 1, zMin: -680, zMax: -412 }
     ],
     puestosBase: [
-      { id: 1, nombre: 'PUESTO 1', lado: -1, z: -76, radio: 4.6 },
-      { id: 2, nombre: 'PUESTO 2', lado: 1, z: -208, radio: 4.6 },
-      { id: 3, nombre: 'PUESTO 3', lado: -1, z: -292, radio: 4.6 }
+      { id: 1, nombre: 'PUESTO 1', lado: -1, z: -195, radio: 4.8 },
+      { id: 2, nombre: 'PUESTO 2', lado: 1, z: -515, radio: 4.8 },
+      { id: 3, nombre: 'PUESTO 3', lado: -1, z: -714, radio: 4.8 }
     ],
     obstaculos: [
-      { tipo: 'barril', offsetX: 2.1, z: -32 },
-      { tipo: 'roca', offsetX: -2.0, z: -96 },
-      { tipo: 'barril', offsetX: 1.8, z: -138 },
-      { tipo: 'roca', offsetX: -2.1, z: -170 },
-      { tipo: 'barril', offsetX: 2.2, z: -234 },
-      { tipo: 'roca', offsetX: -1.9, z: -278 }
+      { tipo: 'barril', offsetX: 2.1, z: -38 },
+      { tipo: 'roca', offsetX: -2.0, z: -144 },
+      { tipo: 'barril', offsetX: 2.0, z: -236 },
+      { tipo: 'barril', offsetX: 1.8, z: -348 },
+      { tipo: 'roca', offsetX: -2.1, z: -422 },
+      { tipo: 'barril', offsetX: 2.2, z: -478 },
+      { tipo: 'roca', offsetX: -1.9, z: -574 },
+      { tipo: 'barril', offsetX: 2.0, z: -662 },
+      { tipo: 'roca', offsetX: -1.8, z: -746 }
     ]
   },
   {
@@ -1401,12 +1881,31 @@ const DEFINICIONES_MAPAS = [
     dificultad: 'Difícil',
     descripcion: 'Tramos techados con vigas de madera, antorchas cálidas, cristales brillantes y vagonetas cruzando sobre rieles.',
     semilla: 619,
-    puente: { zInicio: -124, zFin: -160, ancho: ANCHO_CARRETERA + 0.8, tipo: 'metalico' },
-    amplitudPre: 2.5,
-    frecuenciaPre: 2.0,
-    amplitudPost: 2.7,
-    frecuenciaPost: 2.0,
+    puente: { zInicio: -330, zFin: -374, ancho: ANCHO_CARRETERA + 0.8, tipo: 'metalico' },
+    amplitudPre: 2.7,
+    frecuenciaPre: 2.2,
+    amplitudPost: 3.0,
+    frecuenciaPost: 2.2,
     fasePost: 0.4,
+    curvasEspecificas: [
+      { tipo: 'ese', zInicio: -52, zFin: -130, amplitud: 7.5, direccion: 1, ciclos: 1 },
+      { tipo: 'horquilla', zInicio: -400, zFin: -462, amplitud: 11.0, direccion: -1 },
+      { tipo: 'ese', zInicio: -545, zFin: -658, amplitud: 8.5, direccion: 1, ciclos: 1.5 }
+    ],
+    perfilElevacion: [
+      { zInicio: -136, zFin: -188, alto: 9.0, perfil: 'colina' },
+      { zInicio: -394, zFin: -462, alto: 11.5, perfil: 'meseta' }
+    ],
+    tramosPrecipicio: [
+      { id: 'precipicio-mina-1', zInicio: -404, zFin: -458, lado: 1, profundidad: 15 }
+    ],
+    zonasBaches: [
+      { id: 'baches-mina-1', zInicio: -68, zFin: -115, intensidad: 0.82, frecuencia: 2.6 },
+      { id: 'baches-mina-2', zInicio: -555, zFin: -625, intensidad: 0.88, frecuencia: 2.9 }
+    ],
+    atajos: [
+      { id: 'atajo-mina-1', nombre: 'Galería de Cuarzo', zInicio: -136, zFin: -186, lado: -1, desvioMax: 10.0, ancho: 5.0, superficie: 'roca' }
+    ],
     velocidadViento: 0.4,
     nieblaColor: 0x1c1724,
     nieblaDensidad: 0.0052,
@@ -1457,33 +1956,39 @@ const DEFINICIONES_MAPAS = [
     tramosCharcos: [],
     tramosBarro: [],
     tramosTunel: [
-      { zInicio: -22, zFin: -112 },
-      { zInicio: -172, zFin: -286 }
+      { zInicio: -40, zFin: -132 },
+      { zInicio: -252, zFin: -294 },
+      { zInicio: -530, zFin: -664 }
     ],
     rampas: [],
     barrerasMoviles: [],
     crucesTren: [],
     peligrosEspeciales: [
-      { id: 'vagoneta-1', tipo: 'vagoneta', z: -48, amplitud: 5.4, velocidad: 1.85, fase: 0.3 },
-      { id: 'vagoneta-2', tipo: 'vagoneta', z: -194, amplitud: 5.4, velocidad: 2.05, fase: 1.7 },
-      { id: 'vagoneta-3', tipo: 'vagoneta', z: -252, amplitud: 5.4, velocidad: 2.25, fase: 3.0 }
+      { id: 'vagoneta-1', tipo: 'vagoneta', z: -82, amplitud: 5.4, velocidad: 1.85, fase: 0.3 },
+      { id: 'vagoneta-2', tipo: 'vagoneta', z: -272, amplitud: 5.4, velocidad: 1.95, fase: 1.1 },
+      { id: 'vagoneta-3', tipo: 'vagoneta', z: -578, amplitud: 5.4, velocidad: 2.05, fase: 1.7 },
+      { id: 'vagoneta-4', tipo: 'vagoneta', z: -642, amplitud: 5.4, velocidad: 2.25, fase: 3.0 }
     ],
     traficoVivo: [
-      { id: 'peaton-minero-1', tipo: 'peaton', categoria: 'peaton', z: -96, modo: 'cruce', velocidad: 1.45, fase: 0.6, amplitud: 3.6 }
+      { id: 'peaton-minero-1', tipo: 'peaton', categoria: 'peaton', z: -158, modo: 'cruce', velocidad: 1.45, fase: 0.6, amplitud: 3.6 },
+      { id: 'peaton-minero-2', tipo: 'peaton', categoria: 'peaton', z: -432, modo: 'cruce', velocidad: 1.55, fase: 1.8, amplitud: 3.6 }
     ],
     puestosBase: [
-      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -76, radio: 4.6 },
-      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -218, radio: 4.6 },
-      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -294, radio: 4.6 }
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -215, radio: 4.8 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -490, radio: 4.8 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -714, radio: 4.8 }
     ],
     obstaculos: [
-      { tipo: 'barril', offsetX: -2.0, z: -32 },
-      { tipo: 'roca', offsetX: 2.1, z: -64 },
-      { tipo: 'barril', offsetX: -1.9, z: -138 },
-      { tipo: 'roca', offsetX: 1.9, z: -152 },
-      { tipo: 'barril', offsetX: 2.1, z: -180 },
-      { tipo: 'roca', offsetX: -2.0, z: -234 },
-      { tipo: 'barril', offsetX: 2.0, z: -272 }
+      { tipo: 'barril', offsetX: -2.0, z: -62 },
+      { tipo: 'roca', offsetX: 2.1, z: -108 },
+      { tipo: 'barril', offsetX: -1.9, z: -162 },
+      { tipo: 'roca', offsetX: 1.9, z: -276 },
+      { tipo: 'barril', offsetX: -1.9, z: -346 },
+      { tipo: 'roca', offsetX: 1.9, z: -362 },
+      { tipo: 'barril', offsetX: 2.1, z: -424 },
+      { tipo: 'roca', offsetX: -2.0, z: -562 },
+      { tipo: 'barril', offsetX: 2.0, z: -618 },
+      { tipo: 'roca', offsetX: -1.9, z: -744 }
     ]
   },
   {
@@ -1498,12 +2003,33 @@ const DEFINICIONES_MAPAS = [
     dificultad: 'Media',
     descripcion: 'Calles empedradas con arcos de aguayo, guirnaldas de colores y peatones bailando que saltan a la acera con la bocina H.',
     semilla: 733,
-    puente: { zInicio: -122, zFin: -158, ancho: ANCHO_CARRETERA + 2.0, tipo: 'piedra' },
-    amplitudPre: 2.4,
-    frecuenciaPre: 2.0,
-    amplitudPost: 2.8,
-    frecuenciaPost: 2.0,
+    puente: { zInicio: -325, zFin: -375, ancho: ANCHO_CARRETERA + 2.0, tipo: 'piedra' },
+    amplitudPre: 2.6,
+    frecuenciaPre: 2.2,
+    amplitudPost: 3.2,
+    frecuenciaPost: 2.4,
     fasePost: 0.25,
+    curvasEspecificas: [
+      { tipo: 'ese', zInicio: -64, zFin: -162, amplitud: 9.0, direccion: 1, ciclos: 1.5 },
+      { tipo: 'horquilla', zInicio: -408, zFin: -480, amplitud: 11.5, direccion: -1 },
+      { tipo: 'ese', zInicio: -555, zFin: -670, amplitud: 10.0, direccion: 1, ciclos: 2 }
+    ],
+    perfilElevacion: [
+      { zInicio: -65, zFin: -162, alto: 8.5, perfil: 'colina' },
+      { zInicio: -405, zFin: -482, alto: 10.0, perfil: 'meseta' },
+      { zInicio: -552, zFin: -675, alto: 10.5, perfil: 'doble-cresta' }
+    ],
+    tramosPrecipicio: [
+      { id: 'precipicio-fiesta-1', zInicio: -415, zFin: -475, lado: 1, profundidad: 14 }
+    ],
+    zonasBaches: [
+      { id: 'baches-fiesta-1', zInicio: -92, zFin: -142, intensidad: 0.7, frecuencia: 2.8 },
+      { id: 'baches-fiesta-2', zInicio: -575, zFin: -638, intensidad: 0.76, frecuencia: 3.0 }
+    ],
+    atajos: [
+      { id: 'atajo-fiesta-1', nombre: 'Pasaje de las Comparsas', zInicio: -228, zFin: -292, lado: -1, desvioMax: 10.0, ancho: 5.2, superficie: 'piedra' },
+      { id: 'atajo-fiesta-2', nombre: 'Alameda del Carnaval', zInicio: -555, zFin: -650, lado: 1, desvioMax: 10.5, ancho: 5.2, superficie: 'piedra' }
+    ],
     velocidadViento: 1.1,
     nieblaColor: 0xfad3a5,
     nieblaDensidad: 0.0024,
@@ -1560,25 +2086,28 @@ const DEFINICIONES_MAPAS = [
     peligrosEspeciales: [],
     traficoVivo: [
       { id: 'bailarin-1', tipo: 'peaton', categoria: 'peaton', z: -42, modo: 'baile', velocidad: 2.4, fase: 0.2, amplitud: 2.8 },
-      { id: 'bailarin-2', tipo: 'peaton', categoria: 'peaton', z: -60, modo: 'baile', velocidad: 2.6, fase: 1.3, amplitud: 2.9 },
-      { id: 'bailarin-3', tipo: 'peaton', categoria: 'peaton', z: -100, modo: 'baile', velocidad: 2.2, fase: 2.4, amplitud: 3.1 },
-      { id: 'bailarin-4', tipo: 'peaton', categoria: 'peaton', z: -186, modo: 'baile', velocidad: 2.5, fase: 0.8, amplitud: 3.0 },
-      { id: 'bailarin-5', tipo: 'peaton', categoria: 'peaton', z: -242, modo: 'baile', velocidad: 2.7, fase: 1.9, amplitud: 2.8 },
-      { id: 'perro-fiesta-1', tipo: 'perro', categoria: 'fauna', z: -266, modo: 'cruce', velocidad: 2.5, fase: 0.5, amplitud: 4.5 },
-      { id: 'auto-fiesta-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -220, carril: 1.7, velocidad: 4.5, sentido: -1, zMin: -280, zMax: -172 }
+      { id: 'bailarin-2', tipo: 'peaton', categoria: 'peaton', z: -112, modo: 'baile', velocidad: 2.6, fase: 1.3, amplitud: 2.9 },
+      { id: 'bailarin-3', tipo: 'peaton', categoria: 'peaton', z: -260, modo: 'baile', velocidad: 2.2, fase: 2.4, amplitud: 3.1 },
+      { id: 'bailarin-4', tipo: 'peaton', categoria: 'peaton', z: -446, modo: 'baile', velocidad: 2.5, fase: 0.8, amplitud: 3.0 },
+      { id: 'bailarin-5', tipo: 'peaton', categoria: 'peaton', z: -612, modo: 'baile', velocidad: 2.7, fase: 1.9, amplitud: 2.8 },
+      { id: 'perro-fiesta-1', tipo: 'perro', categoria: 'fauna', z: -662, modo: 'cruce', velocidad: 2.5, fase: 0.5, amplitud: 4.5 },
+      { id: 'auto-fiesta-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -575, carril: 1.7, velocidad: 4.5, sentido: -1, zMin: -680, zMax: -412 }
     ],
     puestosBase: [
-      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -78, radio: 4.6 },
-      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -206, radio: 4.6 },
-      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -292, radio: 4.6 }
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -195, radio: 4.8 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -515, radio: 4.8 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -714, radio: 4.8 }
     ],
     obstaculos: [
       { tipo: 'barril', offsetX: -2.2, z: -28 },
-      { tipo: 'barril', offsetX: 2.2, z: -90 },
-      { tipo: 'roca', offsetX: -1.9, z: -140 },
-      { tipo: 'barril', offsetX: 2.1, z: -174 },
-      { tipo: 'barril', offsetX: -2.0, z: -254 },
-      { tipo: 'roca', offsetX: 1.9, z: -306 }
+      { tipo: 'barril', offsetX: 2.2, z: -96 },
+      { tipo: 'roca', offsetX: -2.0, z: -152 },
+      { tipo: 'barril', offsetX: 2.1, z: -244 },
+      { tipo: 'roca', offsetX: -1.9, z: -350 },
+      { tipo: 'barril', offsetX: 2.1, z: -426 },
+      { tipo: 'barril', offsetX: -2.0, z: -574 },
+      { tipo: 'roca', offsetX: 1.9, z: -658 },
+      { tipo: 'barril', offsetX: -1.9, z: -746 }
     ]
   },
   {
@@ -1593,12 +2122,34 @@ const DEFINICIONES_MAPAS = [
     dificultad: 'Difícil',
     descripcion: 'Dos cruces ferroviarios con barreras animadas, semáforos y un tren 3D que atraviesa periódicamente la vía.',
     semilla: 827,
-    puente: { zInicio: -136, zFin: -172, ancho: ANCHO_CARRETERA + 1.4, tipo: 'metalico' },
-    amplitudPre: 2.2,
-    frecuenciaPre: 1.8,
-    amplitudPost: 2.5,
-    frecuenciaPost: 2.0,
+    puente: { zInicio: -332, zFin: -376, ancho: ANCHO_CARRETERA + 1.4, tipo: 'metalico' },
+    amplitudPre: 2.4,
+    frecuenciaPre: 2.0,
+    amplitudPost: 2.9,
+    frecuenciaPost: 2.2,
     fasePost: 0.5,
+    curvasEspecificas: [
+      { tipo: 'ese', zInicio: -135, zFin: -195, amplitud: 8.5, direccion: -1, ciclos: 1 },
+      { tipo: 'horquilla', zInicio: -400, zFin: -458, amplitud: 11.5, direccion: 1 },
+      { tipo: 'ese', zInicio: -615, zFin: -682, amplitud: 9.5, direccion: -1, ciclos: 1 }
+    ],
+    perfilElevacion: [
+      { zInicio: -132, zFin: -198, alto: 9.5, perfil: 'colina' },
+      { zInicio: -398, zFin: -460, alto: 11.5, perfil: 'meseta' },
+      { zInicio: -612, zFin: -686, alto: 10.5, perfil: 'colina' }
+    ],
+    tramosPrecipicio: [
+      { id: 'precipicio-tren-1', zInicio: -405, zFin: -456, lado: -1, profundidad: 14 }
+    ],
+    zonasBaches: [
+      { id: 'baches-tren-1', zInicio: -45, zFin: -86, intensidad: 0.78, frecuencia: 2.5 },
+      { id: 'baches-tren-2', zInicio: -252, zFin: -298, intensidad: 0.84, frecuencia: 2.7 },
+      { id: 'baches-tren-3', zInicio: -518, zFin: -562, intensidad: 0.8, frecuencia: 2.6 }
+    ],
+    atajos: [
+      { id: 'atajo-tren-1', nombre: 'Desvío de Maestranza', zInicio: -252, zFin: -300, lado: 1, desvioMax: 10.5, ancho: 5.2, superficie: 'trocha' },
+      { id: 'atajo-tren-2', nombre: 'Trocha de los Durmientes', zInicio: -514, zFin: -560, lado: -1, desvioMax: 10.5, ancho: 5.2, superficie: 'trocha' }
+    ],
     velocidadViento: 1.25,
     nieblaColor: 0xb8c4cf,
     nieblaDensidad: 0.003,
@@ -1652,25 +2203,28 @@ const DEFINICIONES_MAPAS = [
     rampas: [],
     barrerasMoviles: [],
     crucesTren: [
-      { id: 'tren-cruce-1', z: -94, periodo: 12.0, fase: 1.5, velocidad: 26, sentido: 1 },
-      { id: 'tren-cruce-2', z: -234, periodo: 11.0, fase: 6.0, velocidad: 28, sentido: -1 }
+      { id: 'tren-cruce-1', z: -112, periodo: 12.0, fase: 1.5, velocidad: 26, sentido: 1 },
+      { id: 'tren-cruce-2', z: -592, periodo: 11.0, fase: 6.0, velocidad: 28, sentido: -1 }
     ],
     peligrosEspeciales: [],
     traficoVivo: [
-      { id: 'auto-tren-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -50, carril: 1.8, velocidad: 5.6, sentido: -1, zMin: -82, zMax: -22 },
-      { id: 'auto-tren-2', tipo: 'auto-lento', categoria: 'vehiculo', z: -196, carril: -1.8, velocidad: 5.8, sentido: 1, zMin: -222, zMax: -180 }
+      { id: 'auto-tren-1', tipo: 'auto-lento', categoria: 'vehiculo', z: -64, carril: 1.8, velocidad: 5.6, sentido: -1, zMin: -94, zMax: -24 },
+      { id: 'auto-tren-2', tipo: 'auto-lento', categoria: 'vehiculo', z: -432, carril: -1.8, velocidad: 5.8, sentido: 1, zMin: -564, zMax: -404 }
     ],
     puestosBase: [
-      { id: 1, nombre: 'PUESTO 1', lado: -1, z: -64, radio: 4.6 },
-      { id: 2, nombre: 'PUESTO 2', lado: 1, z: -198, radio: 4.6 },
-      { id: 3, nombre: 'PUESTO 3', lado: -1, z: -292, radio: 4.6 }
+      { id: 1, nombre: 'PUESTO 1', lado: -1, z: -225, radio: 4.8 },
+      { id: 2, nombre: 'PUESTO 2', lado: 1, z: -485, radio: 4.8 },
+      { id: 3, nombre: 'PUESTO 3', lado: -1, z: -714, radio: 4.8 }
     ],
     obstaculos: [
-      { tipo: 'barril', offsetX: 2.1, z: -32 },
-      { tipo: 'roca', offsetX: -2.0, z: -118 },
-      { tipo: 'barril', offsetX: 1.7, z: -154 },
-      { tipo: 'tronco', offsetX: -1.6, z: -260, rotacionY: 0.14 },
-      { tipo: 'barril', offsetX: 2.0, z: -278 }
+      { tipo: 'barril', offsetX: 2.1, z: -38 },
+      { tipo: 'roca', offsetX: -2.0, z: -162 },
+      { tipo: 'barril', offsetX: 1.9, z: -276 },
+      { tipo: 'barril', offsetX: 1.7, z: -354 },
+      { tipo: 'tronco', offsetX: -1.6, z: -434, rotacionY: 0.14 },
+      { tipo: 'roca', offsetX: 2.0, z: -538 },
+      { tipo: 'barril', offsetX: -2.0, z: -652 },
+      { tipo: 'roca', offsetX: 1.8, z: -746 }
     ]
   },
   {
@@ -1685,12 +2239,36 @@ const DEFINICIONES_MAPAS = [
     dificultad: 'Extrema',
     descripcion: 'Nubes de ceniza, grietas con brillo de lava, rocas incandescentes y el reto técnico definitivo de la cordillera.',
     semilla: 997,
-    puente: { zInicio: -118, zFin: -164, ancho: ANCHO_CARRETERA - 0.5, tipo: 'metalico' },
-    amplitudPre: 4.0,
+    puente: { zInicio: -328, zFin: -384, ancho: ANCHO_CARRETERA - 0.5, tipo: 'metalico' },
+    amplitudPre: 4.2,
     frecuenciaPre: 3.0,
-    amplitudPost: 4.2,
+    amplitudPost: 4.6,
     frecuenciaPost: 3.2,
     fasePost: 0.85,
+    curvasEspecificas: [
+      { tipo: 'horquilla', zInicio: -48, zFin: -108, amplitud: 14.0, direccion: -1 },
+      { tipo: 'horquilla', zInicio: -112, zFin: -165, amplitud: 13.5, direccion: 1 },
+      { tipo: 'ese', zInicio: -410, zFin: -485, amplitud: 12.5, direccion: -1, ciclos: 2 },
+      { tipo: 'horquilla', zInicio: -558, zFin: -672, amplitud: 14.5, direccion: 1 }
+    ],
+    perfilElevacion: [
+      { zInicio: -45, zFin: -164, alto: 15.0, perfil: 'doble-cresta' },
+      { zInicio: -408, zFin: -486, alto: 17.5, perfil: 'meseta' },
+      { zInicio: -552, zFin: -682, alto: 18.0, perfil: 'doble-cresta' }
+    ],
+    tramosPrecipicio: [
+      { id: 'precipicio-volcan-1', zInicio: -58, zFin: -148, lado: 1, profundidad: 16 },
+      { id: 'precipicio-volcan-2', zInicio: -416, zFin: -480, lado: -1, profundidad: 16 }
+    ],
+    zonasBaches: [
+      { id: 'baches-volcan-1', zInicio: -228, zFin: -282, intensidad: 0.92, frecuencia: 3.0 },
+      { id: 'baches-volcan-2', zInicio: -422, zFin: -474, intensidad: 0.95, frecuencia: 3.1 },
+      { id: 'baches-volcan-3', zInicio: -575, zFin: -648, intensidad: 0.96, frecuencia: 3.2 }
+    ],
+    atajos: [
+      { id: 'atajo-volcan-1', nombre: 'Grieta de Obsidiana', zInicio: -226, zFin: -294, lado: -1, desvioMax: 11.5, ancho: 5.0, superficie: 'roca' },
+      { id: 'atajo-volcan-2', nombre: 'Borde del Cráter', zInicio: -556, zFin: -658, lado: -1, desvioMax: 12.0, ancho: 5.0, superficie: 'roca' }
+    ],
     velocidadViento: 2.1,
     nieblaColor: 0x3b1812,
     nieblaDensidad: 0.0042,
@@ -1742,35 +2320,41 @@ const DEFINICIONES_MAPAS = [
     tramosBarro: [],
     tramosTunel: [],
     rampas: [
-      { zCentro: -88, largo: 14, alto: 1.15 },
-      { zCentro: -242, largo: 15, alto: 1.25 }
+      { zCentro: -260, largo: 16, alto: 1.2 },
+      { zCentro: -612, largo: 16, alto: 1.35 }
     ],
     barrerasMoviles: [
-      { id: 'barrera-volcan-1', z: -188, amplitud: 2.2, velocidad: 2.1, fase: 0.8 }
+      { id: 'barrera-volcan-1', z: -452, amplitud: 2.2, velocidad: 2.1, fase: 0.8 }
     ],
     crucesTren: [],
     peligrosEspeciales: [
-      { id: 'roca-volcanica-1', tipo: 'roca-volcanica', z: -48, offsetX: -1.5, periodo: 4.4, fase: 0.4 },
-      { id: 'roca-volcanica-2', tipo: 'roca-volcanica', z: -214, offsetX: 1.6, periodo: 4.1, fase: 1.9 },
-      { id: 'roca-volcanica-3', tipo: 'roca-volcanica', z: -272, offsetX: -1.4, periodo: 4.6, fase: 3.1 }
+      { id: 'roca-volcanica-1', tipo: 'roca-volcanica', z: -78, offsetX: -1.5, periodo: 4.4, fase: 0.4 },
+      { id: 'roca-volcanica-2', tipo: 'roca-volcanica', z: -245, offsetX: 1.5, periodo: 4.2, fase: 1.2 },
+      { id: 'roca-volcanica-3', tipo: 'roca-volcanica', z: -432, offsetX: 1.6, periodo: 4.1, fase: 1.9 },
+      { id: 'roca-volcanica-4', tipo: 'roca-volcanica', z: -590, offsetX: -1.4, periodo: 4.5, fase: 2.6 },
+      { id: 'roca-volcanica-5', tipo: 'roca-volcanica', z: -660, offsetX: 1.4, periodo: 4.6, fase: 3.1 }
     ],
     traficoVivo: [
-      { id: 'auto-volcan-1', tipo: 'auto-contrario', categoria: 'vehiculo', z: -100, carril: -1.8, velocidad: 10.5, sentido: 1, zMin: -112, zMax: -24 }
+      { id: 'auto-volcan-1', tipo: 'auto-contrario', categoria: 'vehiculo', z: -135, carril: -1.8, velocidad: 10.5, sentido: 1, zMin: -298, zMax: -26 },
+      { id: 'auto-volcan-2', tipo: 'auto-contrario', categoria: 'vehiculo', z: -582, carril: 1.8, velocidad: 10.8, sentido: 1, zMin: -680, zMax: -412 }
     ],
     puestosBase: [
-      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -72, radio: 4.6 },
-      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -206, radio: 4.6 },
-      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -294, radio: 4.6 }
+      { id: 1, nombre: 'PUESTO 1', lado: 1, z: -195, radio: 4.8 },
+      { id: 2, nombre: 'PUESTO 2', lado: -1, z: -515, radio: 4.8 },
+      { id: 3, nombre: 'PUESTO 3', lado: 1, z: -714, radio: 4.8 }
     ],
     obstaculos: [
-      { tipo: 'roca', offsetX: 2.0, z: -30 },
-      { tipo: 'barril', offsetX: -2.0, z: -60 },
-      { tipo: 'roca', offsetX: -1.6, z: -134 },
-      { tipo: 'barril', offsetX: 1.6, z: -152 },
-      { tipo: 'roca', offsetX: 2.1, z: -176 },
-      { tipo: 'barril', offsetX: -2.1, z: -228 },
-      { tipo: 'roca', offsetX: 1.9, z: -260 },
-      { tipo: 'barril', offsetX: -1.8, z: -308 }
+      { tipo: 'roca', offsetX: 2.0, z: -36 },
+      { tipo: 'barril', offsetX: -2.0, z: -112 },
+      { tipo: 'roca', offsetX: 1.9, z: -158 },
+      { tipo: 'barril', offsetX: -2.0, z: -236 },
+      { tipo: 'roca', offsetX: -1.6, z: -344 },
+      { tipo: 'barril', offsetX: 1.6, z: -368 },
+      { tipo: 'roca', offsetX: 2.1, z: -420 },
+      { tipo: 'barril', offsetX: -2.1, z: -478 },
+      { tipo: 'roca', offsetX: 1.9, z: -568 },
+      { tipo: 'barril', offsetX: -1.9, z: -644 },
+      { tipo: 'barril', offsetX: -1.8, z: -746 }
     ]
   }
 ];
@@ -1785,8 +2369,19 @@ export const MAPAS_DISPONIBLES = DEFINICIONES_MAPAS.map(mapa => ({
   temaMusical: mapa.temaMusical || 'quena-alegre',
   dificultad: mapa.dificultad,
   descripcion: mapa.descripcion,
+  largoCarretera: LARGO_CARRETERA,
   puente: { ...mapa.puente },
-  puestos: construirPuestosDeMapa(mapa)
+  puestos: construirPuestosDeMapa(mapa),
+  atajos: (mapa.atajos || []).map(a => {
+    const inicio = calcularCentroAtajo(mapa, a, a.zInicio);
+    return {
+      ...a,
+      x: Number(inicio.x.toFixed(2)),
+      z: a.zInicio
+    };
+  }),
+  tramosPrecipicio: (mapa.tramosPrecipicio || []).map(p => ({ ...p })),
+  zonasBaches: (mapa.zonasBaches || []).map(b => ({ ...b }))
 }));
 
 export const BIOMAS_TEMATICOS = MAPAS_DISPONIBLES;
@@ -2006,15 +2601,101 @@ function crearGeometriaCintaCarretera(mapa, ancho, zInicio, zFin, pasos, yOffset
     const t = i / pasos;
     const z = zInicio + (zFin - zInicio) * t;
     const cx = calcularCentroCarreteraMapa(mapa, z);
+    const yBase = calcularElevacionBaseMapa(mapa, z);
     const yRampa = usarAlturaRampa ? calcularAlturaRampaMapa(mapa, cx, z).altura : 0;
-    const y = yRampa + yOffset;
+    const y = yBase + yRampa + yOffset;
     if (i > 0) {
       distanciaAcumulada += Math.hypot(cx - prevX, z - prevZ);
       prevX = cx;
       prevZ = z;
     }
-    const v = distanciaAcumulada / 8;
+    const v = distanciaAcumulada / 10;
     posiciones.push(cx - mitad, y, z, cx + mitad, y, z);
+    uvs.push(0, v, 1, v);
+    if (i < pasos) {
+      const base = i * 2;
+      indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    }
+  }
+
+  const geometria = new THREE.BufferGeometry();
+  geometria.setAttribute('position', new THREE.Float32BufferAttribute(posiciones, 3));
+  geometria.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometria.setIndex(indices);
+  geometria.computeVertexNormals();
+  return geometria;
+}
+
+function crearGeometriaTaludCarretera(mapa, ancho, zInicio, zFin, pasos) {
+  const posiciones = [];
+  const uvs = [];
+  const indices = [];
+  const mitad = ancho * 0.5;
+
+  for (const lado of [-1, 1]) {
+    const inicioVertice = posiciones.length / 3;
+    let dist = 0;
+    let prevX = calcularCentroCarreteraMapa(mapa, zInicio);
+    let prevZ = zInicio;
+    for (let i = 0; i <= pasos; i++) {
+      const t = i / pasos;
+      const z = zInicio + (zFin - zInicio) * t;
+      const cx = calcularCentroCarreteraMapa(mapa, z);
+      const ySup = calcularElevacionBaseMapa(mapa, z) + 0.04;
+      const prec = obtenerPrecipicioEn(mapa, z);
+      const esPrecipicioLado = Boolean(prec && prec.lado === lado);
+      const anchoTalud = esPrecipicioLado ? 2.4 : 4.2 + ySup * 0.55;
+      const yInf = esPrecipicioLado ? -(prec.profundidad || 14) : -0.35;
+      if (i > 0) {
+        dist += Math.hypot(cx - prevX, z - prevZ);
+        prevX = cx;
+        prevZ = z;
+      }
+      const xBorde = cx + lado * mitad;
+      const xBase = cx + lado * (mitad + anchoTalud);
+      const v = dist / 12;
+      if (lado > 0) {
+        posiciones.push(xBorde, ySup, z, xBase, yInf, z);
+      } else {
+        posiciones.push(xBase, yInf, z, xBorde, ySup, z);
+      }
+      uvs.push(0, v, 1, v);
+      if (i < pasos) {
+        const base = inicioVertice + i * 2;
+        indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+      }
+    }
+  }
+
+  const geometria = new THREE.BufferGeometry();
+  geometria.setAttribute('position', new THREE.Float32BufferAttribute(posiciones, 3));
+  geometria.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometria.setIndex(indices);
+  geometria.computeVertexNormals();
+  return geometria;
+}
+
+function crearGeometriaCintaAtajo(mapa, atajo, pasos = 36, yOffset = 0.055) {
+  const posiciones = [];
+  const uvs = [];
+  const indices = [];
+  const mitad = (atajo.ancho || 5.2) * 0.5;
+  let dist = 0;
+  let prev = calcularCentroAtajo(mapa, atajo, atajo.zInicio);
+  let prevZ = atajo.zInicio;
+
+  for (let i = 0; i <= pasos; i++) {
+    const t = i / pasos;
+    const z = atajo.zInicio + (atajo.zFin - atajo.zInicio) * t;
+    const pt = calcularCentroAtajo(mapa, atajo, z);
+    if (i > 0) {
+      dist += Math.hypot(pt.x - prev.x, z - prevZ);
+      prev = pt;
+      prevZ = z;
+    }
+    const y = pt.y + yOffset;
+    const v = dist / 8;
+    posiciones.push(pt.x - mitad, y, z, pt.x + mitad, y, z);
     uvs.push(0, v, 1, v);
     if (i < pasos) {
       const base = i * 2;
@@ -2699,7 +3380,14 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
   let peligrosEspecialesActivos = [];
   let particulasClima = [];
   let ondasBocinaActivas = [];
+  let animitasActivas = [];
   let grietasLavaAnimadas = [];
+  let rafagasPuenteActivas = [];
+  let ondasCharcosActivas = [];
+  let grupoEventosDinamicos = null;
+  let eventoDinamico3D = null;
+  let climaDinamicoOverride = null;
+  let nieblaDensidadActual = mapaActual.nieblaDensidad || 0.0028;
   let generadorInfinito = null;
   let segmentosInfinitosRenderizados = new Set();
   let vientoLateralActual = 0;
@@ -2746,7 +3434,8 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       faroles: 0,
       puentesModulo: 0,
       tunelesModulo: 0,
-      arboles: 0
+      arboles: 0,
+      animitas: 0
     };
   }
   let modelosGLBCargados = crearEstadoModelosGLBVacio();
@@ -3309,6 +3998,36 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
     );
   }
 
+  function hidratarAnimitasPrecipicioGLB(entradasAnimita, gen) {
+    if (!Array.isArray(entradasAnimita) || entradasAnimita.length === 0 || !catalogoEscenario || typeof catalogoEscenario.cargarModeloGLBGoldSrc !== 'function') {
+      return Promise.resolve(null);
+    }
+    return registrarPromesaGLB(
+      catalogoEscenario
+        .cargarModeloGLBGoldSrc('animitaAndina', { clonar: false })
+        .then((res) => {
+          if (gen !== generacionEscena || !res || !res.escena) {
+            return null;
+          }
+          for (const item of entradasAnimita) {
+            const clon = typeof res.escena.clone === 'function' ? res.escena.clone(true) : res.escena;
+            clon.scale.setScalar(1.05);
+            GltfModelNormalizer.normalizarMatricesLocales(clon);
+            GoldSrcMaterialFactory.aplicarPoliticaEscena(clon);
+            for (const fb of item.fallback || []) {
+              if (fb) {
+                fb.visible = false;
+              }
+            }
+            item.contenedor.add(clon);
+            modelosGLBCargados.animitas += 1;
+          }
+          return true;
+        })
+        .catch(() => null)
+    );
+  }
+
   const normalizadorGltfEscenario = new GltfModelNormalizer();
 
   function limpiarEscenarioActual() {
@@ -3351,7 +4070,12 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
     peligrosEspecialesActivos = [];
     particulasClima = [];
     ondasBocinaActivas = [];
+    animitasActivas = [];
     grietasLavaAnimadas = [];
+    rafagasPuenteActivas = [];
+    ondasCharcosActivas = [];
+    limpiarEventoDinamico3D();
+    grupoEventosDinamicos = null;
     segmentosInfinitosRenderizados = new Set();
     vientoLateralActual = 0;
     rafagaActivaActual = false;
@@ -3409,10 +4133,10 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
             { repetir: false }
           );
           const domoCielo = new THREE.Mesh(
-            registrarRecurso(new THREE.SphereGeometry(520, 24, 16)),
+            registrarRecurso(new THREE.SphereGeometry(980, 24, 16)),
             materialCielo
           );
-          domoCielo.position.set(0, 25, -160);
+          domoCielo.position.set(0, 35, -LARGO_CARRETERA * 0.5);
           grupo.add(domoCielo);
 
           const luzHemi = new THREE.HemisphereLight(
@@ -3427,11 +4151,11 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
           sol.castShadow = true;
           sol.shadow.mapSize.set(2048, 2048);
           sol.shadow.camera.near = 15;
-          sol.shadow.camera.far = 460;
-          sol.shadow.camera.left = -120;
-          sol.shadow.camera.right = 120;
-          sol.shadow.camera.top = 220;
-          sol.shadow.camera.bottom = -220;
+          sol.shadow.camera.far = 960;
+          sol.shadow.camera.left = -180;
+          sol.shadow.camera.right = 180;
+          sol.shadow.camera.top = 460;
+          sol.shadow.camera.bottom = -460;
           sol.shadow.bias = -0.0004;
           grupo.add(sol);
         }
@@ -3454,7 +4178,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
 
           function agregarPlanoSuelo(zA, zB) {
             const largo = Math.abs(zB - zA);
-            const plano = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(540, largo)), materialSuelo);
+            const plano = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(680, largo)), materialSuelo);
             plano.rotation.x = -Math.PI / 2;
             plano.position.set(0, 0, (zA + zB) * 0.5);
             plano.receiveShadow = true;
@@ -3462,7 +4186,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
           }
 
           agregarPlanoSuelo(55, puenteActual.zInicio);
-          agregarPlanoSuelo(puenteActual.zFin, -430);
+          agregarPlanoSuelo(puenteActual.zFin, -LARGO_CARRETERA - 140);
 
           largoCanon = puenteActual.zInicio - puenteActual.zFin;
           zCanon = (puenteActual.zInicio + puenteActual.zFin) * 0.5;
@@ -3480,7 +4204,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
           );
 
           const fondoCanon = new THREE.Mesh(
-            registrarRecurso(new THREE.PlaneGeometry(540, largoCanon)),
+            registrarRecurso(new THREE.PlaneGeometry(680, largoCanon)),
             registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x26211c }))
           );
           fondoCanon.rotation.x = -Math.PI / 2;
@@ -3489,7 +4213,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
           grupo.add(fondoCanon);
 
           for (const zPared of [puenteActual.zInicio, puenteActual.zFin]) {
-            const pared = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(540, 14.5)), materialRocaPared);
+            const pared = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(680, 14.5)), materialRocaPared);
             pared.position.set(0, -7.1, zPared);
             grupo.add(pared);
           }
@@ -3513,7 +4237,7 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
               }
             }
           );
-          const rio = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(540, largoCanon * 0.7)), materialRioActivo);
+          const rio = new THREE.Mesh(registrarRecurso(new THREE.PlaneGeometry(680, largoCanon * 0.7)), materialRioActivo);
           rio.rotation.x = -Math.PI / 2;
           rio.position.set(0, -13.4, zCanon);
           grupo.add(rio);
@@ -3532,22 +4256,49 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
               })
             ),
             clavesBioma.asfalto,
-            { repetirX: 1, repetirY: 42 }
+            { repetirX: 1, repetirY: 1 }
+          );
+          const materialTalud = vincularTexturaGoldSrc(
+            registrarRecurso(
+              GoldSrcMaterialFactory.crearMaterialDifuso({
+                map: texturaRoca || null,
+                color: texturaRoca ? 0xffffff : definicion.rocaColores[0],
+                side: THREE.DoubleSide
+              })
+            ),
+            clavesBioma.roca,
+            { repetirX: 2, repetirY: 2 }
           );
 
+          const pasosPre = Math.max(96, Math.round(Math.abs(12 - puenteActual.zInicio) / 2.4));
           const tramoPrevio = new THREE.Mesh(
-            registrarRecurso(crearGeometriaCintaCarretera(definicion, ANCHO_CARRETERA, 12, puenteActual.zInicio, 72, 0.06, false)),
+            registrarRecurso(crearGeometriaCintaCarretera(definicion, ANCHO_CARRETERA, 12, puenteActual.zInicio, pasosPre, 0.06, false)),
             materialAsfalto
           );
           tramoPrevio.receiveShadow = true;
           grupo.add(tramoPrevio);
 
+          const taludPrevio = new THREE.Mesh(
+            registrarRecurso(crearGeometriaTaludCarretera(definicion, ANCHO_CARRETERA, 12, puenteActual.zInicio, pasosPre)),
+            materialTalud
+          );
+          taludPrevio.receiveShadow = true;
+          grupo.add(taludPrevio);
+
+          const pasosPost = Math.max(110, Math.round(Math.abs(puenteActual.zFin - (-LARGO_CARRETERA - 8)) / 2.4));
           const tramoPosterior = new THREE.Mesh(
-            registrarRecurso(crearGeometriaCintaCarretera(definicion, ANCHO_CARRETERA, puenteActual.zFin, -LARGO_CARRETERA - 8, 96, 0.06, false)),
+            registrarRecurso(crearGeometriaCintaCarretera(definicion, ANCHO_CARRETERA, puenteActual.zFin, -LARGO_CARRETERA - 8, pasosPost, 0.06, false)),
             materialAsfalto
           );
           tramoPosterior.receiveShadow = true;
           grupo.add(tramoPosterior);
+
+          const taludPosterior = new THREE.Mesh(
+            registrarRecurso(crearGeometriaTaludCarretera(definicion, ANCHO_CARRETERA, puenteActual.zFin, -LARGO_CARRETERA - 8, pasosPost)),
+            materialTalud
+          );
+          taludPosterior.receiveShadow = true;
+          grupo.add(taludPosterior);
 
           const texturaHielo = definicion.tramosHielo.length > 0 ? crearTexturaHielo(registrarRecurso) : null;
           if (texturaHielo) {
@@ -3599,11 +4350,12 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
               grupo.add(superficieRampa);
 
               const cx = calcularCentroCarreteraMapa(definicion, rampa.zCentro);
+              const yBaseRampa = calcularElevacionBaseMapa(definicion, rampa.zCentro);
               const baseSoporte = new THREE.Mesh(
                 registrarRecurso(new THREE.BoxGeometry(ANCHO_CARRETERA - 1.1, rampa.alto * 0.85, rampa.largo * 0.42)),
                 materialSoporteRampa
               );
-              baseSoporte.position.set(cx, rampa.alto * 0.42, rampa.zCentro - rampa.largo * 0.1);
+              baseSoporte.position.set(cx, yBaseRampa + rampa.alto * 0.42, rampa.zCentro - rampa.largo * 0.1);
               baseSoporte.castShadow = true;
               baseSoporte.receiveShadow = true;
               grupo.add(baseSoporte);
@@ -3639,26 +4391,43 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
               emissiveIntensity: definicion.conFaroles ? 0.7 : 0
             })
           );
-          for (let z = 4; z >= -LARGO_CARRETERA; z -= 14) {
+          for (let z = 4; z >= -LARGO_CARRETERA; z -= 22) {
             if (z <= puenteActual.zInicio + 4 && z >= puenteActual.zFin - 4) {
               continue;
             }
+            if (estaEnExclusionEstructura(definicion, z, 8)) {
+              continue;
+            }
             const cx = calcularCentroCarreteraMapa(definicion, z);
+            const yBase = calcularElevacionBaseMapa(definicion, z);
+            const precipicio = obtenerPrecipicioEn(definicion, z);
             for (const lado of [-1, 1]) {
-              const bx = cx + lado * (ANCHO_CARRETERA * 0.5 + 0.75);
-              const puestoCerca = definicion.puestosBase.some(p => Math.abs(z - p.z) < 7 && p.lado === lado);
+              if (precipicio && precipicio.lado === lado) {
+                continue;
+              }
+              const puestoCerca = definicion.puestosBase.some(p => Math.abs(z - p.z) < ZONA_EXCLUSION_PUESTO_M && p.lado === lado);
               if (puestoCerca) {
                 continue;
               }
+              const atajoCerca = (definicion.atajos || []).some(
+                a => a.lado === lado && z <= a.zInicio + 8 && z >= a.zFin - 8
+              );
+              if (atajoCerca) {
+                continue;
+              }
+              const bx = cx + lado * (ANCHO_CARRETERA * 0.5 + 0.75);
               const poste = new THREE.Mesh(geoBolardo, matBolardo);
-              poste.position.set(bx, 0.48, z);
+              poste.position.set(bx, yBase + 0.48, z);
               poste.castShadow = true;
               grupo.add(poste);
               const tapa = new THREE.Mesh(geoTapaBolardo, matTapaBolardo);
-              tapa.position.set(bx, 0.98, z);
+              tapa.position.set(bx, yBase + 0.98, z);
               grupo.add(tapa);
             }
           }
+          construirAtajos(definicion, materialTalud);
+          construirZonasBaches(definicion);
+          construirAnimitasPrecipicio(definicion);
         }
       },
       {
@@ -3730,6 +4499,156 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         alProgreso(paso.porcentaje, paso.etapa);
       }
       await esperarFrame();
+    }
+  }
+
+  function construirAtajos(definicion, materialTalud) {
+    if (!definicion || !Array.isArray(definicion.atajos) || definicion.atajos.length === 0) {
+      return;
+    }
+    const matPoste = registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x78350f }));
+    const matFlecha = registrarRecurso(
+      GoldSrcMaterialFactory.crearMaterialDifuso({
+        color: 0xfacc15,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.35
+      })
+    );
+    const geoPoste = registrarRecurso(new THREE.CylinderGeometry(0.11, 0.14, 2.2, 6));
+    const geoFlecha = registrarRecurso(new THREE.BoxGeometry(1.3, 0.45, 0.14));
+
+    for (const atajo of definicion.atajos) {
+      const claveTex =
+        atajo.superficie === 'hielo'
+          ? 'hieloGrietas'
+          : atajo.superficie === 'arena'
+            ? 'terrenoArena'
+            : atajo.superficie === 'roca' || atajo.superficie === 'piedra'
+              ? 'rocaAndina'
+              : 'trocha';
+      const colorBase =
+        atajo.superficie === 'hielo'
+          ? 0xdbeafe
+          : atajo.superficie === 'arena'
+            ? 0xeab308
+            : atajo.superficie === 'roca' || atajo.superficie === 'piedra'
+              ? 0x78716c
+              : 0x8c6239;
+      const matAtajo = vincularTexturaGoldSrc(
+        registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: colorBase, side: THREE.DoubleSide })),
+        claveTex,
+        { repetirX: 1, repetirY: 6 }
+      );
+      const pasos = 28;
+      const posiciones = [];
+      const uvs = [];
+      const indices = [];
+      let dist = 0;
+      let prevPt = calcularCentroAtajo(definicion, atajo, atajo.zInicio);
+      let prevZ = atajo.zInicio;
+      for (let i = 0; i <= pasos; i++) {
+        const t = i / pasos;
+        const z = atajo.zInicio + (atajo.zFin - atajo.zInicio) * t;
+        const pt = calcularCentroAtajo(definicion, atajo, z);
+        const mitad = pt.ancho * 0.5;
+        if (i > 0) {
+          dist += Math.hypot(pt.x - prevPt.x, z - prevZ);
+          prevPt = pt;
+          prevZ = z;
+        }
+        const v = dist / 8;
+        posiciones.push(pt.x - mitad, pt.y + 0.08, z, pt.x + mitad, pt.y + 0.08, z);
+        uvs.push(0, v, 1, v);
+        if (i < pasos) {
+          const base = i * 2;
+          indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+        }
+      }
+      const geoAtajo = registrarRecurso(new THREE.BufferGeometry());
+      geoAtajo.setAttribute('position', new THREE.Float32BufferAttribute(posiciones, 3));
+      geoAtajo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geoAtajo.setIndex(indices);
+      geoAtajo.computeVertexNormals();
+      const cinta = new THREE.Mesh(geoAtajo, matAtajo);
+      cinta.receiveShadow = true;
+      grupo.add(cinta);
+
+      const ptEntrada = calcularCentroAtajo(definicion, atajo, atajo.zInicio - 2);
+      const poste = new THREE.Mesh(geoPoste, matPoste);
+      poste.position.set(ptEntrada.x + (atajo.lado || 1) * (ptEntrada.ancho * 0.5 + 0.6), ptEntrada.y + 1.1, atajo.zInicio - 2);
+      grupo.add(poste);
+      const flecha = new THREE.Mesh(geoFlecha, matFlecha);
+      flecha.position.set(poste.position.x, ptEntrada.y + 2.05, poste.position.z);
+      flecha.rotation.y = (atajo.lado || 1) * 0.35;
+      grupo.add(flecha);
+      if (materialTalud && ptEntrada.y > 1.2) {
+        const baseSoporte = new THREE.Mesh(registrarRecurso(new THREE.BoxGeometry(ptEntrada.ancho, ptEntrada.y, 4)), materialTalud);
+        baseSoporte.position.set(ptEntrada.x, ptEntrada.y * 0.5, atajo.zInicio - 2);
+        grupo.add(baseSoporte);
+      }
+    }
+  }
+
+  function construirZonasBaches(definicion) {
+    if (!definicion || !Array.isArray(definicion.zonasBaches) || definicion.zonasBaches.length === 0) {
+      return;
+    }
+    const matBache = registrarRecurso(
+      GoldSrcMaterialFactory.crearMaterialDifuso({
+        color: 0x26211c,
+        side: THREE.DoubleSide
+      })
+    );
+    const geoBache = registrarRecurso(new THREE.CylinderGeometry(0.68, 0.52, 0.06, 7));
+    for (const zona of definicion.zonasBaches) {
+      for (let z = zona.zInicio - 3; z >= zona.zFin + 3; z -= 6.5) {
+        const cx = calcularCentroCarreteraMapa(definicion, z);
+        const yBase = calcularElevacionBaseMapa(definicion, z);
+        const desvio = Math.sin(z * 0.55) * (ANCHO_CARRETERA * 0.32);
+        const parche = new THREE.Mesh(geoBache, matBache);
+        parche.position.set(cx + desvio, yBase + 0.075, z);
+        parche.scale.set(1.2, 1, 0.9);
+        grupo.add(parche);
+      }
+    }
+  }
+
+  function construirAnimitasPrecipicio(definicion) {
+    if (!definicion || !Array.isArray(definicion.tramosPrecipicio) || definicion.tramosPrecipicio.length === 0) {
+      return;
+    }
+    const matPiedra = registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x94a3b8 }));
+    const matTecho = registrarRecurso(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xb91c1c }));
+    const matVela = registrarRecurso(
+      GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.4 })
+    );
+    const geoBase = registrarRecurso(new THREE.BoxGeometry(0.65, 0.95, 0.55));
+    const geoTecho = registrarRecurso(new THREE.ConeGeometry(0.55, 0.45, 4));
+    const geoVela = registrarRecurso(new THREE.CylinderGeometry(0.05, 0.06, 0.25, 6));
+    const entradasAnimita = [];
+    for (const prec of definicion.tramosPrecipicio) {
+      const zMed = (prec.zInicio + prec.zFin) * 0.5;
+      const cx = calcularCentroCarreteraMapa(definicion, zMed);
+      const yBase = calcularElevacionBaseMapa(definicion, zMed);
+      const ax = cx + prec.lado * (ANCHO_CARRETERA * 0.5 + 0.95);
+      const cont = new THREE.Group();
+      cont.position.set(ax, yBase, zMed);
+      const base = new THREE.Mesh(geoBase, matPiedra);
+      base.position.y = 0.48;
+      cont.add(base);
+      const techo = new THREE.Mesh(geoTecho, matTecho);
+      techo.position.y = 1.15;
+      techo.rotation.y = Math.PI / 4;
+      cont.add(techo);
+      const vela = new THREE.Mesh(geoVela, matVela);
+      vela.position.set(0, 0.65, 0.34);
+      cont.add(vela);
+      grupo.add(cont);
+      animitasActivas.push({ contenedor: cont, z: zMed, lado: prec.lado });
+      entradasAnimita.push({ contenedor: cont, fallback: [base, techo, vela] });
+    }
+    if (entradasAnimita.length > 0) {
+      hidratarAnimitasPrecipicioGLB(entradasAnimita, generacionEscena);
     }
   }
 
@@ -4630,6 +5549,16 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
           opacity: 0.72
         })
       );
+      const matOndaCharco = registrarRecurso(
+        new THREE.MeshBasicMaterial({
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 0.55,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        })
+      );
+      const geoOndaCharco = registrarRecurso(new THREE.RingGeometry(0.45, 0.72, 14));
       for (const tramo of definicion.tramosCharcos) {
         const charco = new THREE.Mesh(
           registrarRecurso(crearGeometriaCintaCarretera(definicion, ANCHO_CARRETERA - 0.6, tramo.zInicio, tramo.zFin, 18, 0.088, false)),
@@ -4637,6 +5566,19 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
         );
         charco.receiveShadow = true;
         grupo.add(charco);
+        for (let zOnda = tramo.zInicio - 4; zOnda >= tramo.zFin + 4; zOnda -= 9) {
+          const cxOnda = calcularCentroCarreteraMapa(definicion, zOnda);
+          const yOnda = calcularElevacionBaseMapa(definicion, zOnda);
+          const ox = cxOnda + ((Math.abs(Math.round(zOnda)) % 3) - 1) * 2.1;
+          const ondaMesh = new THREE.Mesh(geoOndaCharco, matOndaCharco);
+          ondaMesh.rotation.x = -Math.PI / 2;
+          ondaMesh.position.set(ox, yOnda + 0.105, zOnda);
+          grupo.add(ondaMesh);
+          ondasCharcosActivas.push({
+            mesh: ondaMesh,
+            fase: Math.abs(zOnda) * 0.27
+          });
+        }
       }
     }
 
@@ -4797,6 +5739,39 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
 
   function construirClima3D(definicion, azar) {
     const tipo = definicion.tipoClimaParticulas || 'ninguno';
+    const tieneVientoPuente = (definicion.vientoBase || 0) > 0 || definicion.id === 'puente-del-abismo';
+    if (tieneVientoPuente) {
+      const geoRafaga = registrarRecurso(new THREE.BoxGeometry(4.2, 0.09, 0.14));
+      const matRafaga = registrarRecurso(
+        new THREE.MeshBasicMaterial({
+          color: definicion.id === 'puente-del-abismo' ? 0xfef3c7 : 0xe2e8f0,
+          transparent: true,
+          opacity: 0.52,
+          depthWrite: false
+        })
+      );
+      const largoPuente = Math.max(12, Math.abs(puenteActual.zInicio - puenteActual.zFin));
+      const cantidadRafagas = definicion.id === 'puente-del-abismo' ? 24 : 14;
+      for (let i = 0; i < cantidadRafagas; i++) {
+        const zRaf = puenteActual.zInicio - (i / Math.max(1, cantidadRafagas - 1)) * largoPuente;
+        const cxRaf = calcularCentroCarreteraMapa(definicion, zRaf);
+        const yRaf = calcularElevacionBaseMapa(definicion, zRaf) + 0.8 + azar() * 3.8;
+        const offsetX = (azar() - 0.5) * 18;
+        const rMesh = new THREE.Mesh(geoRafaga, matRafaga);
+        rMesh.position.set(cxRaf + offsetX, yRaf, zRaf);
+        grupo.add(rMesh);
+        rafagasPuenteActivas.push({
+          mesh: rMesh,
+          material: matRafaga,
+          baseX: cxRaf,
+          offsetX,
+          y: yRaf,
+          z: zRaf,
+          velocidad: 0.8 + azar() * 0.75,
+          fase: azar() * Math.PI * 2
+        });
+      }
+    }
     if (tipo === 'ninguno') {
       return;
     }
@@ -5493,11 +6468,831 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       });
     }
 
+    if (eventoDinamico3D && eventoDinamico3D.tipo === 'cruce_alpacas' && Array.isArray(eventoDinamico3D.alpacas)) {
+      for (const alp of eventoDinamico3D.alpacas) {
+        if (alp.espantada) continue;
+        const dist = Math.hypot(alp.x - ox, alp.z - oz);
+        if (dist <= radioEfectivo + 6) {
+          alp.espantada = true;
+          alp.ladoEscape = alp.x >= alp.baseX ? 1 : -1;
+          detalles.push({
+            id: alp.id,
+            tipo: 'llama',
+            categoria: 'fauna',
+            reaccion: 'asustado',
+            distancia: Number(dist.toFixed(2))
+          });
+        }
+      }
+    }
+
     return {
       afectados: detalles.length,
       detalles,
       radio: radioEfectivo,
       origen: { x: ox, y: oy, z: oz }
+    };
+  }
+
+  function asegurarGrupoEventosDinamicos() {
+    if (!grupoEventosDinamicos) {
+      grupoEventosDinamicos = new THREE.Group();
+      grupoEventosDinamicos.name = 'grupo_eventos_dinamicos_3d';
+      grupo.add(grupoEventosDinamicos);
+    } else if (!grupoEventosDinamicos.parent) {
+      grupo.add(grupoEventosDinamicos);
+    }
+    return grupoEventosDinamicos;
+  }
+
+  function limpiarEventoDinamico3D() {
+    if (eventoDinamico3D && Array.isArray(eventoDinamico3D.recursosLocales)) {
+      for (const rec of eventoDinamico3D.recursosLocales) {
+        try {
+          if (rec && rec.isMaterial) {
+            rec.userData = { ...(rec.userData || {}), descartado: true };
+          }
+          if (rec && typeof rec.dispose === 'function') {
+            rec.dispose();
+          }
+        } catch {
+        }
+      }
+    }
+    if (grupoEventosDinamicos) {
+      while (grupoEventosDinamicos.children.length > 0) {
+        grupoEventosDinamicos.remove(grupoEventosDinamicos.children[0]);
+      }
+    }
+    for (let i = obstaculos.length - 1; i >= 0; i--) {
+      if (obstaculos[i] && obstaculos[i].esEventoDinamico) {
+        obstaculos.splice(i, 1);
+      }
+    }
+    eventoDinamico3D = null;
+  }
+
+  function resolverZEventoSeguro(zBase, evitarPuente = true) {
+    let zObj = limitar(zBase, -LARGO_CARRETERA + 34, -18);
+    if (evitarPuente && zObj <= puenteActual.zInicio + 18 && zObj >= puenteActual.zFin - 18) {
+      const distIni = Math.abs(zObj - (puenteActual.zInicio + 22));
+      const distFin = Math.abs(zObj - (puenteActual.zFin - 22));
+      zObj = distIni <= distFin ? puenteActual.zInicio + 22 : puenteActual.zFin - 22;
+      zObj = limitar(zObj, -LARGO_CARRETERA + 34, -18);
+    }
+    return zObj;
+  }
+
+  function calcularDesvioParoEn(zonaParo, z) {
+    const u = limitar((zonaParo.zInicio - z) / Math.max(1, zonaParo.zInicio - zonaParo.zFin), 0, 1);
+    const cx = calcularCentroCarreteraMapa(mapaActual, z);
+    const xDesvio = limitar(
+      cx + zonaParo.ladoDesvio * zonaParo.desvioMax * Math.pow(Math.sin(u * Math.PI), 1.2),
+      -29.5,
+      29.5
+    );
+    const yBase = calcularElevacionBaseMapa(mapaActual, z);
+    return { x: xDesvio, y: Math.max(0, yBase), u, ancho: zonaParo.anchoDesvio };
+  }
+
+  function evaluarDesvioParoEn(x, z) {
+    if (!eventoDinamico3D || eventoDinamico3D.tipo !== 'paro_comunal' || !eventoDinamico3D.zonaParo) {
+      return { enDesvioParo: false, centroX: 0, alturaY: 0 };
+    }
+    const zona = eventoDinamico3D.zonaParo;
+    if (z <= zona.zInicio + 2 && z >= zona.zFin - 2) {
+      const pt = calcularDesvioParoEn(zona, z);
+      if (Math.abs(x - pt.x) <= pt.ancho * 0.5 + 1.0) {
+        return { enDesvioParo: true, centroX: pt.x, alturaY: pt.y, zona };
+      }
+    }
+    return { enDesvioParo: false, centroX: 0, alturaY: 0 };
+  }
+
+  function evaluarZonaHuaicoEn(x, z) {
+    if (!eventoDinamico3D || eventoDinamico3D.tipo !== 'huaico' || !eventoDinamico3D.zonaHuaico) {
+      return { enHuaico: false, friccion: 1, empujeLateral: 0, zona: null };
+    }
+    const zona = eventoDinamico3D.zonaHuaico;
+    if (z <= zona.zInicio && z >= zona.zFin) {
+      const cx = calcularCentroCarreteraMapa(mapaActual, z);
+      if (Math.abs(x - cx) <= ANCHO_CARRETERA * 0.5 + 2.8) {
+        return {
+          enHuaico: true,
+          friccion: zona.friccion,
+          empujeLateral: zona.empujeLateral,
+          zona
+        };
+      }
+    }
+    return { enHuaico: false, friccion: 1, empujeLateral: 0, zona: null };
+  }
+
+  function construirSismo3D(ev, posJugador) {
+    const cont = asegurarGrupoEventosDinamicos();
+    const recursosLocales = [];
+    const regLocal = rec => {
+      if (rec && typeof rec.dispose === 'function') recursosLocales.push(rec);
+      return rec;
+    };
+    const zJugador = posJugador && typeof posJugador.z === 'number' ? posJugador.z : 0;
+    const matRoca = regLocal(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x7c5c43 }));
+    const matAnillo = regLocal(
+      new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    const matDisco = regLocal(
+      new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0.36,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    const matPolvo = regLocal(
+      new THREE.MeshBasicMaterial({
+        color: 0xd6c3a5,
+        transparent: true,
+        opacity: 0.52,
+        depthWrite: false
+      })
+    );
+    const geoRoca = regLocal(new THREE.DodecahedronGeometry(1.08, 0));
+    const geoAnillo = regLocal(new THREE.RingGeometry(1.1, 1.85, 20));
+    const geoDisco = regLocal(new THREE.CircleGeometry(1.08, 16));
+    const geoPolvo = regLocal(new THREE.SphereGeometry(0.68, 6, 5));
+    const dimsRoca = DIMENSIONES_OBSTACULO['roca-sismo'];
+    const offsetsZ = [-18, -32, -46, -60, -74];
+    const offsetsX = [-2.4, 2.2, -0.4, 2.6, -2.0];
+    const rocasSismo = [];
+
+    for (let i = 0; i < offsetsZ.length; i++) {
+      const zRoca = limitar(zJugador + offsetsZ[i], -LARGO_CARRETERA + 16, 4);
+      const cx = calcularCentroCarreteraMapa(mapaActual, zRoca);
+      const xRoca = cx + offsetsX[i] * (ev.direction >= 0 ? 1 : -1);
+      const ySuelo = calcularAlturaSuperficieMapa(mapaActual, xRoca, zRoca).altura;
+
+      const anilloAlerta = new THREE.Mesh(geoAnillo, matAnillo);
+      anilloAlerta.rotation.x = -Math.PI / 2;
+      anilloAlerta.position.set(xRoca, ySuelo + 0.16, zRoca);
+      anilloAlerta.name = `sismo_circulo_alerta_${i + 1}`;
+      cont.add(anilloAlerta);
+
+      const discoAlerta = new THREE.Mesh(geoDisco, matDisco);
+      discoAlerta.rotation.x = -Math.PI / 2;
+      discoAlerta.position.set(xRoca, ySuelo + 0.14, zRoca);
+      cont.add(discoAlerta);
+
+      const meshRoca = new THREE.Mesh(geoRoca, matRoca);
+      meshRoca.position.set(xRoca, ySuelo + 24, zRoca);
+      meshRoca.castShadow = true;
+      meshRoca.visible = false;
+      meshRoca.name = `sismo_roca_${i + 1}`;
+      cont.add(meshRoca);
+
+      const obs = {
+        id: `${ev.id}-roca-${i + 1}`,
+        tipo: 'roca-sismo',
+        categoria: 'evento-dinamico',
+        esEventoDinamico: true,
+        x: xRoca,
+        z: zRoca,
+        posicion: { x: xRoca, y: ySuelo + 24, z: zRoca },
+        radio: dimsRoca.radio,
+        halfExtents: { x: dimsRoca.ancho * 0.5, y: dimsRoca.alto * 0.5, z: dimsRoca.largo * 0.5 },
+        rotacionY: 0,
+        dinamico: true,
+        mesh: meshRoca,
+        caja: crearCajaAABB(xRoca, zRoca, dimsRoca.ancho, dimsRoca.largo, dimsRoca.alto, ySuelo + 24)
+      };
+      obstaculos.push(obs);
+      rocasSismo.push({
+        id: obs.id,
+        x: xRoca,
+        z: zRoca,
+        ySuelo,
+        yActual: ySuelo + 24,
+        velY: 0,
+        retrasoInicio: i * 0.45,
+        tiempoAdvertencia: 2.0,
+        edad: 0,
+        estado: 'advertencia',
+        impactoEmitido: false,
+        meshRoca,
+        anilloAlerta,
+        discoAlerta,
+        obs
+      });
+    }
+
+    const polvoSismo = [];
+    for (let p = 0; p < 28; p++) {
+      const lado = p % 2 === 0 ? 1 : -1;
+      const offsetZ = (p - 14) * 4.2;
+      const meshPolvo = new THREE.Mesh(geoPolvo, matPolvo);
+      meshPolvo.position.set(lado * (ANCHO_CARRETERA * 0.5 + 2.4), 0.6, zJugador + offsetZ);
+      cont.add(meshPolvo);
+      polvoSismo.push({
+        mesh: meshPolvo,
+        lado,
+        offsetZ,
+        desvioX: lado * (ANCHO_CARRETERA * 0.5 + 1.4 + (p % 4) * 1.15),
+        fase: (p * 0.37) % 1,
+        velocidad: 0.48 + (p % 5) * 0.12
+      });
+    }
+
+    eventoDinamico3D = {
+      id: ev.id,
+      tipo: 'sismo',
+      intensity: ev.intensity || 0.75,
+      direction: ev.direction >= 0 ? 1 : -1,
+      rocasSismo,
+      polvoSismo,
+      recursosLocales
+    };
+  }
+
+  function construirHuaico3D(ev, posJugador) {
+    const cont = asegurarGrupoEventosDinamicos();
+    const recursosLocales = [];
+    const regLocal = rec => {
+      if (rec && typeof rec.dispose === 'function') recursosLocales.push(rec);
+      return rec;
+    };
+    const zJugador = posJugador && typeof posJugador.z === 'number' ? posJugador.z : 0;
+    const zCentro = resolverZEventoSeguro(zJugador - 24, true);
+    const largo = 22;
+    const zInicio = zCentro + largo * 0.5;
+    const zFin = zCentro - largo * 0.5;
+    const cx = calcularCentroCarreteraMapa(mapaActual, zCentro);
+    const ySuelo = calcularElevacionBaseMapa(mapaActual, zCentro);
+    const direccion = ev.direction >= 0 ? 1 : -1;
+    const intensidad = limitar(Number(ev.intensity) || 0.8, 0.3, 1);
+
+    const matLodoBase = regLocal(
+      GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x5c3a21, side: THREE.DoubleSide })
+    );
+    const matLodoOnda = regLocal(
+      GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x78492a })
+    );
+    const matEscombro = regLocal(
+      GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x3f2e21 })
+    );
+
+    const lenguaPrincipal = new THREE.Mesh(
+      regLocal(new THREE.BoxGeometry(ANCHO_CARRETERA + 6.4, 0.28, largo)),
+      matLodoBase
+    );
+    lenguaPrincipal.position.set(cx, ySuelo + 0.14, zCentro);
+    lenguaPrincipal.receiveShadow = true;
+    lenguaPrincipal.name = 'huaico_lengua_lodo_3d';
+    cont.add(lenguaPrincipal);
+
+    const rampaTalud = new THREE.Mesh(
+      regLocal(new THREE.BoxGeometry(11.5, 0.48, largo * 0.86)),
+      matLodoBase
+    );
+    rampaTalud.position.set(cx - direccion * (ANCHO_CARRETERA * 0.5 + 5.2), ySuelo + 2.35, zCentro);
+    rampaTalud.rotation.z = direccion * 0.42;
+    cont.add(rampaTalud);
+
+    const geoOnda = regLocal(new THREE.BoxGeometry(2.2, 0.32, largo * 0.88));
+    const ondasLodo = [];
+    for (let i = 0; i < 6; i++) {
+      const onda = new THREE.Mesh(geoOnda, matLodoOnda);
+      const offsetX = -ANCHO_CARRETERA * 0.5 + (i / 5) * ANCHO_CARRETERA;
+      onda.position.set(cx + offsetX, ySuelo + 0.24, zCentro);
+      cont.add(onda);
+      ondasLodo.push({ mesh: onda, fase: i / 6 });
+    }
+
+    const geoEscombro = regLocal(new THREE.DodecahedronGeometry(0.45, 0));
+    const escombrosLodo = [];
+    for (let i = 0; i < 8; i++) {
+      const rocaLodo = new THREE.Mesh(geoEscombro, matEscombro);
+      const zOff = (i - 3.5) * 2.4;
+      rocaLodo.position.set(cx, ySuelo + 0.42, zCentro + zOff);
+      cont.add(rocaLodo);
+      escombrosLodo.push({ mesh: rocaLodo, zOff, fase: (i * 0.19) % 1 });
+    }
+
+    const zonaHuaico = {
+      id: ev.id,
+      zCentro,
+      zInicio,
+      zFin,
+      centroX: cx,
+      ancho: ANCHO_CARRETERA + 6.4,
+      direccion,
+      intensidad,
+      friccion: 0.35,
+      empujeLateral: Number((direccion * (3.8 + intensidad * 1.4)).toFixed(3))
+    };
+
+    eventoDinamico3D = {
+      id: ev.id,
+      tipo: 'huaico',
+      intensity: intensidad,
+      direction: direccion,
+      zonaHuaico,
+      lenguaPrincipal,
+      ondasLodo,
+      escombrosLodo,
+      recursosLocales
+    };
+  }
+
+  function construirParoComunal3D(ev, posJugador) {
+    const cont = asegurarGrupoEventosDinamicos();
+    const recursosLocales = [];
+    const regLocal = rec => {
+      if (rec && typeof rec.dispose === 'function') recursosLocales.push(rec);
+      return rec;
+    };
+    const zJugador = posJugador && typeof posJugador.z === 'number' ? posJugador.z : 0;
+    const zCentro = resolverZEventoSeguro(zJugador - 34, true);
+    const cx = calcularCentroCarreteraMapa(mapaActual, zCentro);
+    const ySuelo = calcularElevacionBaseMapa(mapaActual, zCentro);
+    const prec = obtenerPrecipicioEn(mapaActual, zCentro);
+    const ladoDesvio = prec ? -prec.lado : (ev.direction >= 0 ? 1 : -1);
+    const zInicio = zCentro + 18;
+    const zFin = zCentro - 18;
+    const zonaParo = {
+      id: ev.id,
+      zCentro,
+      zInicio,
+      zFin,
+      centroX: cx,
+      ladoDesvio,
+      desvioMax: 9.5,
+      anchoDesvio: 5.4
+    };
+
+    const matLlanta = vincularTexturaGoldSrc(
+      regLocal(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x1e293b })),
+      'neumaticoBanda',
+      { repetirX: 2, repetirY: 1 }
+    );
+    const matPiedra = regLocal(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x78716c }));
+    const matFuego = regLocal(
+      GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 1.8 })
+    );
+    const matHumo = regLocal(
+      new THREE.MeshBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.62, depthWrite: false })
+    );
+    const matPancarta = regLocal(
+      GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xdc2626, emissive: 0x991b1b, emissiveIntensity: 0.25, side: THREE.DoubleSide })
+    );
+    const matPoste = regLocal(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x78350f }));
+    const matSenalDesvio = regLocal(
+      GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.55 })
+    );
+    const matCono = regLocal(
+      GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xf97316, emissive: 0xc2410c, emissiveIntensity: 0.3 })
+    );
+    const matDesvio = vincularTexturaGoldSrc(
+      regLocal(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x8c6239, side: THREE.DoubleSide })),
+      'trocha',
+      { repetirX: 1, repetirY: 6 }
+    );
+
+    const geoLlanta = regLocal(new THREE.TorusGeometry(0.46, 0.2, 7, 12));
+    const geoPiedra = regLocal(new THREE.DodecahedronGeometry(0.72, 0));
+    const geoFuego = regLocal(new THREE.ConeGeometry(0.28, 0.68, 6));
+    const geoHumo = regLocal(new THREE.SphereGeometry(0.46, 6, 5));
+    const humoBarricada = [];
+
+    for (let i = 0; i < 6; i++) {
+      const tx = cx - 3.6 + i * 1.44;
+      const llanta = new THREE.Mesh(geoLlanta, matLlanta);
+      llanta.rotation.x = Math.PI * 0.5;
+      llanta.position.set(tx, ySuelo + 0.24, zCentro + (i % 2 === 0 ? 0.35 : -0.35));
+      llanta.castShadow = true;
+      llanta.name = `paro_llanta_${i + 1}`;
+      cont.add(llanta);
+
+      if (i % 2 === 0) {
+        const llantaSup = new THREE.Mesh(geoLlanta, matLlanta);
+        llantaSup.rotation.x = Math.PI * 0.5;
+        llantaSup.position.set(tx, ySuelo + 0.62, zCentro + 0.25);
+        cont.add(llantaSup);
+
+        const llama = new THREE.Mesh(geoFuego, matFuego);
+        llama.position.set(tx, ySuelo + 0.98, zCentro + 0.25);
+        cont.add(llama);
+
+        for (let h = 0; h < 3; h++) {
+          const puff = new THREE.Mesh(geoHumo, matHumo);
+          puff.position.set(tx, ySuelo + 1.4 + h * 0.8, zCentro + 0.25);
+          cont.add(puff);
+          humoBarricada.push({ mesh: puff, baseX: tx, baseY: ySuelo + 1.2, baseZ: zCentro + 0.25, fase: (i * 0.2 + h * 0.33) % 1 });
+        }
+      }
+    }
+
+    for (let i = 0; i < 5; i++) {
+      const px = cx - 3.2 + i * 1.6;
+      const piedra = new THREE.Mesh(geoPiedra, matPiedra);
+      piedra.position.set(px, ySuelo + 0.52, zCentro - 0.65);
+      piedra.scale.set(1.15, 0.85, 0.95);
+      piedra.castShadow = true;
+      piedra.name = `paro_piedra_${i + 1}`;
+      cont.add(piedra);
+    }
+
+    const geoPoste = regLocal(new THREE.CylinderGeometry(0.11, 0.13, 2.8, 6));
+    for (const sx of [-4.2, 4.2]) {
+      const p = new THREE.Mesh(geoPoste, matPoste);
+      p.position.set(cx + sx, ySuelo + 1.4, zCentro);
+      cont.add(p);
+    }
+    const pancarta = new THREE.Mesh(regLocal(new THREE.BoxGeometry(8.4, 0.9, 0.14)), matPancarta);
+    pancarta.position.set(cx, ySuelo + 2.25, zCentro);
+    pancarta.name = 'paro_pancarta_barricada';
+    cont.add(pancarta);
+
+    const dimsBar = DIMENSIONES_OBSTACULO['barricada-paro'];
+    for (const bx of [-3.0, 0, 3.0]) {
+      const obsX = cx + bx;
+      obstaculos.push({
+        id: `${ev.id}-barricada-${bx}`,
+        tipo: 'barricada-paro',
+        categoria: 'evento-dinamico',
+        esEventoDinamico: true,
+        x: obsX,
+        z: zCentro,
+        posicion: { x: obsX, y: ySuelo, z: zCentro },
+        radio: dimsBar.radio,
+        halfExtents: { x: dimsBar.ancho * 0.5, y: dimsBar.alto * 0.5, z: dimsBar.largo * 0.5 },
+        rotacionY: 0,
+        dinamico: false,
+        caja: crearCajaAABB(obsX, zCentro, dimsBar.ancho, dimsBar.largo, dimsBar.alto, ySuelo)
+      });
+    }
+
+    const pasos = 22;
+    const posiciones = [];
+    const uvs = [];
+    const indices = [];
+    for (let i = 0; i <= pasos; i++) {
+      const t = i / pasos;
+      const z = zInicio + (zFin - zInicio) * t;
+      const pt = calcularDesvioParoEn(zonaParo, z);
+      const mitad = pt.ancho * 0.5;
+      posiciones.push(pt.x - mitad, pt.y + 0.09, z, pt.x + mitad, pt.y + 0.09, z);
+      uvs.push(0, t * 5, 1, t * 5);
+      if (i < pasos) {
+        const base = i * 2;
+        indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+      }
+    }
+    const geoDesvio = regLocal(new THREE.BufferGeometry());
+    geoDesvio.setAttribute('position', new THREE.Float32BufferAttribute(posiciones, 3));
+    geoDesvio.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geoDesvio.setIndex(indices);
+    geoDesvio.computeVertexNormals();
+    const cintaDesvio = new THREE.Mesh(geoDesvio, matDesvio);
+    cintaDesvio.receiveShadow = true;
+    cintaDesvio.name = 'paro_desvio_lateral_3d';
+    cont.add(cintaDesvio);
+
+    const geoCono = regLocal(new THREE.ConeGeometry(0.32, 0.85, 7));
+    const geoCartel = regLocal(new THREE.BoxGeometry(2.1, 0.85, 0.14));
+    for (const zSenal of [zInicio - 1, zCentro, zFin + 1]) {
+      const pt = calcularDesvioParoEn(zonaParo, zSenal);
+      const sx = pt.x + ladoDesvio * (pt.ancho * 0.5 + 0.7);
+      const posteS = new THREE.Mesh(geoPoste, matPoste);
+      posteS.position.set(sx, pt.y + 1.3, zSenal);
+      cont.add(posteS);
+      const cartel = new THREE.Mesh(geoCartel, matSenalDesvio);
+      cartel.position.set(sx, pt.y + 2.35, zSenal);
+      cartel.rotation.y = ladoDesvio * 0.3;
+      cartel.name = `paro_senal_desvio_${Math.round(Math.abs(zSenal))}`;
+      cont.add(cartel);
+    }
+    for (let c = 0; c < 8; c++) {
+      const zCono = zInicio - c * ((zInicio - zFin) / 7);
+      const pt = calcularDesvioParoEn(zonaParo, zCono);
+      const cono = new THREE.Mesh(geoCono, matCono);
+      cono.position.set(pt.x - ladoDesvio * (pt.ancho * 0.5 - 0.3), pt.y + 0.42, zCono);
+      cont.add(cono);
+    }
+
+    eventoDinamico3D = {
+      id: ev.id,
+      tipo: 'paro_comunal',
+      intensity: ev.intensity || 0.75,
+      direction: ladoDesvio,
+      zonaParo,
+      cintaDesvio,
+      humoBarricada,
+      recursosLocales
+    };
+  }
+
+  function construirCruceAlpacas3D(ev, posJugador) {
+    const cont = asegurarGrupoEventosDinamicos();
+    const recursosLocales = [];
+    const regLocal = rec => {
+      if (rec && typeof rec.dispose === 'function') recursosLocales.push(rec);
+      return rec;
+    };
+    const zJugador = posJugador && typeof posJugador.z === 'number' ? posJugador.z : 0;
+    const zCentro = resolverZEventoSeguro(zJugador - 24, true);
+    const cx = calcularCentroCarreteraMapa(mapaActual, zCentro);
+    const ySuelo = calcularElevacionBaseMapa(mapaActual, zCentro);
+    const matLana = regLocal(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xfef3c7 }));
+    const matManta = regLocal(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xe11d48 }));
+    const geoCuerpo = regLocal(new THREE.BoxGeometry(0.75, 0.72, 1.35));
+    const geoCuello = regLocal(new THREE.BoxGeometry(0.32, 0.9, 0.32));
+    const dimsLlama = DIMENSIONES_OBSTACULO.llama;
+    const alpacas = [];
+
+    for (let i = 0; i < 3; i++) {
+      const zAlp = zCentro + (i - 1) * 2.8;
+      const alpGrupo = new THREE.Group();
+      const cuerpo = new THREE.Mesh(geoCuerpo, matLana);
+      cuerpo.position.y = 0.85;
+      alpGrupo.add(cuerpo);
+      const manta = new THREE.Mesh(regLocal(new THREE.BoxGeometry(0.8, 0.35, 0.72)), matManta);
+      manta.position.y = 0.95;
+      alpGrupo.add(manta);
+      const cuello = new THREE.Mesh(geoCuello, matLana);
+      cuello.position.set(0, 1.48, 0.52);
+      alpGrupo.add(cuello);
+      const xIni = cx + (i - 1) * 2.1;
+      alpGrupo.position.set(xIni, ySuelo, zAlp);
+      cont.add(alpGrupo);
+
+      const obs = {
+        id: `${ev.id}-alpaca-${i + 1}`,
+        tipo: 'llama',
+        categoria: 'fauna',
+        esFaunaPeaton: true,
+        esEventoDinamico: true,
+        x: xIni,
+        z: zAlp,
+        posicion: { x: xIni, y: ySuelo, z: zAlp },
+        radio: dimsLlama.radio,
+        halfExtents: { x: dimsLlama.ancho * 0.5, y: dimsLlama.alto * 0.5, z: dimsLlama.largo * 0.5 },
+        rotacionY: 0,
+        dinamico: true,
+        mesh: alpGrupo,
+        caja: crearCajaAABB(xIni, zAlp, dimsLlama.ancho, dimsLlama.largo, dimsLlama.alto, ySuelo)
+      };
+      obstaculos.push(obs);
+      alpacas.push({
+        id: obs.id,
+        grupo: alpGrupo,
+        baseX: cx,
+        x: xIni,
+        y: ySuelo,
+        z: zAlp,
+        fase: i * 1.4,
+        espantada: false,
+        ladoEscape: i % 2 === 0 ? 1 : -1,
+        obs
+      });
+    }
+
+    eventoDinamico3D = {
+      id: ev.id,
+      tipo: 'cruce_alpacas',
+      intensity: ev.intensity || 0.6,
+      direction: ev.direction >= 0 ? 1 : -1,
+      alpacas,
+      recursosLocales
+    };
+  }
+
+  function aplicarEventoDinamicoInstancia(eventoEstado, posicionJugador = null) {
+    const activo = Boolean(eventoEstado && (eventoEstado.active ? eventoEstado.activeEvent : eventoEstado.type));
+    const ev = eventoEstado && eventoEstado.activeEvent ? eventoEstado.activeEvent : (activo ? eventoEstado : null);
+    if (!activo || !ev || !ev.type) {
+      if (eventoDinamico3D) {
+        limpiarEventoDinamico3D();
+      }
+      return obtenerEstadoEvento3DInstancia();
+    }
+    const idEvento = ev.id || `${ev.type}_${ev.startedAtTick || 0}`;
+    if (eventoDinamico3D && eventoDinamico3D.id === idEvento && eventoDinamico3D.tipo === ev.type) {
+      return obtenerEstadoEvento3DInstancia();
+    }
+    limpiarEventoDinamico3D();
+    const evNorm = { ...ev, id: idEvento };
+    if (evNorm.type === 'sismo') {
+      construirSismo3D(evNorm, posicionJugador);
+    } else if (evNorm.type === 'huaico') {
+      construirHuaico3D(evNorm, posicionJugador);
+    } else if (evNorm.type === 'paro_comunal') {
+      construirParoComunal3D(evNorm, posicionJugador);
+    } else if (evNorm.type === 'cruce_alpacas') {
+      construirCruceAlpacas3D(evNorm, posicionJugador);
+    }
+    return obtenerEstadoEvento3DInstancia();
+  }
+
+  function actualizarEventoDinamico3D(paso, t, posicionJugador) {
+    if (!eventoDinamico3D) {
+      return;
+    }
+    const zJugador = posicionJugador && typeof posicionJugador.z === 'number' ? posicionJugador.z : 0;
+
+    if (eventoDinamico3D.tipo === 'sismo') {
+      const dimsRoca = DIMENSIONES_OBSTACULO['roca-sismo'];
+      for (const roca of eventoDinamico3D.rocasSismo) {
+        roca.edad += paso;
+        const tiempoLocal = roca.edad - roca.retrasoInicio;
+        if (tiempoLocal < 0) {
+          roca.estado = 'espera';
+          roca.anilloAlerta.visible = false;
+          roca.discoAlerta.visible = false;
+          roca.meshRoca.visible = false;
+          continue;
+        }
+        if (tiempoLocal < roca.tiempoAdvertencia) {
+          roca.estado = 'advertencia';
+          roca.anilloAlerta.visible = true;
+          roca.discoAlerta.visible = true;
+          roca.meshRoca.visible = false;
+          const prog = tiempoLocal / roca.tiempoAdvertencia;
+          const pulso = 0.85 + 0.35 * Math.sin(t * 16 + roca.z);
+          roca.anilloAlerta.scale.setScalar(pulso);
+          roca.discoAlerta.scale.setScalar(0.35 + prog * 0.65);
+          roca.yActual = roca.ySuelo + 24;
+        } else {
+          roca.meshRoca.visible = true;
+          if (roca.yActual > roca.ySuelo + 0.95) {
+            roca.estado = 'cayendo';
+            roca.velY += 28 * paso;
+            roca.yActual = Math.max(roca.ySuelo + 0.95, roca.yActual - roca.velY * paso);
+            roca.meshRoca.rotation.x += paso * 3.4;
+            roca.meshRoca.rotation.z += paso * 2.1;
+            roca.anilloAlerta.visible = true;
+            roca.discoAlerta.visible = true;
+          } else {
+            roca.estado = 'impactada';
+            roca.yActual = roca.ySuelo + 0.95;
+            roca.anilloAlerta.visible = false;
+            roca.discoAlerta.visible = false;
+            roca.impactoEmitido = true;
+          }
+        }
+        roca.meshRoca.position.set(roca.x, roca.yActual, roca.z);
+        const yCaja = Math.max(roca.ySuelo, roca.yActual - 0.95);
+        roca.obs.posicion.y = yCaja;
+        roca.obs.caja = crearCajaAABB(roca.x, roca.z, dimsRoca.ancho, dimsRoca.largo, dimsRoca.alto, yCaja);
+      }
+      for (const puff of eventoDinamico3D.polvoSismo) {
+        const ciclo = (puff.fase + t * puff.velocidad) % 1;
+        const pz = zJugador + puff.offsetZ;
+        const cxP = calcularCentroCarreteraMapa(mapaActual, pz);
+        const yP = calcularElevacionBaseMapa(mapaActual, pz);
+        puff.mesh.position.set(
+          cxP + puff.desvioX + Math.sin(t * 5 + puff.fase * 10) * 0.9,
+          yP + 0.45 + ciclo * 5.2,
+          pz
+        );
+        puff.mesh.scale.setScalar(0.75 + ciclo * 1.9);
+      }
+    } else if (eventoDinamico3D.tipo === 'huaico') {
+      const zH = eventoDinamico3D.zonaHuaico;
+      for (const item of eventoDinamico3D.ondasLodo) {
+        const prog = (item.fase + t * 0.55) % 1;
+        const ox = zH.direccion * (-ANCHO_CARRETERA * 0.65 + prog * (ANCHO_CARRETERA * 1.3));
+        item.mesh.position.x = zH.centroX + ox;
+      }
+      for (const esc of eventoDinamico3D.escombrosLodo) {
+        const prog = (esc.fase + t * 0.42) % 1;
+        const ox = zH.direccion * (-ANCHO_CARRETERA * 0.7 + prog * (ANCHO_CARRETERA * 1.4));
+        esc.mesh.position.x = zH.centroX + ox;
+        esc.mesh.rotation.z -= zH.direccion * paso * 4.5;
+      }
+    } else if (eventoDinamico3D.tipo === 'paro_comunal') {
+      for (const puff of eventoDinamico3D.humoBarricada) {
+        const ciclo = (puff.fase + t * 0.38) % 1;
+        puff.mesh.position.set(
+          puff.baseX + Math.sin(t * 2.1 + puff.fase * 8) * 0.45 * ciclo,
+          puff.baseY + ciclo * 4.8,
+          puff.baseZ + Math.cos(t * 1.7 + puff.fase * 6) * 0.35 * ciclo
+        );
+        puff.mesh.scale.setScalar(0.6 + ciclo * 1.65);
+      }
+    } else if (eventoDinamico3D.tipo === 'cruce_alpacas') {
+      const dimsLlama = DIMENSIONES_OBSTACULO.llama;
+      for (const alp of eventoDinamico3D.alpacas) {
+        if (alp.espantada) {
+          const objetivoX = alp.baseX + alp.ladoEscape * (ANCHO_CARRETERA * 0.5 + 5.2);
+          alp.x += (objetivoX - alp.x) * Math.min(1, paso * 4.5);
+        } else {
+          alp.x = alp.baseX + Math.sin(t * 1.6 + alp.fase) * (ANCHO_CARRETERA * 0.38);
+        }
+        alp.grupo.position.set(alp.x, alp.y + Math.abs(Math.sin(t * 6 + alp.fase)) * 0.14, alp.z);
+        alp.obs.x = alp.x;
+        alp.obs.posicion.x = alp.x;
+        alp.obs.caja = crearCajaAABB(alp.x, alp.z, dimsLlama.ancho, dimsLlama.largo, dimsLlama.alto, alp.y);
+      }
+    }
+  }
+
+  function establecerClimaDinamicoInstancia(modo = null) {
+    if (!modo || modo === 'normal' || modo === 'bioma') {
+      climaDinamicoOverride = null;
+    } else if (typeof modo === 'string') {
+      climaDinamicoOverride = { modo };
+    } else if (typeof modo === 'object') {
+      climaDinamicoOverride = { ...modo };
+    }
+    actualizarFogDinamico(tiempoInterno);
+    return obtenerEstadoClimaInstancia();
+  }
+
+  function actualizarFogDinamico(t) {
+    if (!scene) {
+      return;
+    }
+    const baseDensidad = mapaActual.nieblaDensidad || 0.0028;
+    const modoForzado = climaDinamicoOverride && climaDinamicoOverride.modo ? climaDinamicoOverride.modo : null;
+    const esNeblina =
+      modoForzado === 'neblina' ||
+      mapaActual.clima === 'neblina' ||
+      mapaActual.clima === 'lluvia' ||
+      mapaActual.clima === 'caverna';
+    let densidadObj = baseDensidad;
+    let colorObj = mapaActual.nieblaColor || 0x9ed8f5;
+
+    if (modoForzado === 'neblina') {
+      densidadObj = Math.max(baseDensidad * 3.2, 0.0145) + Math.sin(t * 0.45) * 0.0018;
+      colorObj = 0xcbd5e1;
+    } else if (esNeblina) {
+      densidadObj = baseDensidad * (1.15 + 0.18 * Math.sin(t * 0.4));
+    }
+
+    if (eventoDinamico3D && eventoDinamico3D.tipo === 'sismo') {
+      densidadObj += 0.0038 * (eventoDinamico3D.intensity || 0.75);
+      colorObj = 0xc2a88a;
+    } else if (eventoDinamico3D && eventoDinamico3D.tipo === 'huaico') {
+      densidadObj += 0.0028 * (eventoDinamico3D.intensity || 0.75);
+    }
+
+    nieblaDensidadActual = Number(densidadObj.toFixed(5));
+    if (!scene.fog) {
+      scene.fog = new THREE.FogExp2(colorObj, nieblaDensidadActual);
+    } else {
+      if (typeof scene.fog.density === 'number') {
+        scene.fog.density = nieblaDensidadActual;
+      } else {
+        scene.fog.d = nieblaDensidadActual;
+      }
+      if (scene.fog.color && typeof scene.fog.color.setHex === 'function') {
+        scene.fog.color.setHex(colorObj);
+      } else if ('c' in scene.fog) {
+        scene.fog.c = colorObj;
+      }
+    }
+  }
+
+  function obtenerEstadoEvento3DInstancia() {
+    if (!eventoDinamico3D) {
+      return {
+        activo: false,
+        id: null,
+        tipo: null,
+        rocasSismo: [],
+        polvoSismo: 0,
+        zonaHuaico: null,
+        zonaParo: null,
+        alpacas: 0,
+        obstaculosEvento: 0
+      };
+    }
+    return {
+      activo: true,
+      id: eventoDinamico3D.id,
+      tipo: eventoDinamico3D.tipo,
+      rocasSismo: Array.isArray(eventoDinamico3D.rocasSismo)
+        ? eventoDinamico3D.rocasSismo.map(r => ({
+            id: r.id,
+            x: r.x,
+            z: r.z,
+            yActual: Number(r.yActual.toFixed(2)),
+            tiempoAdvertencia: r.tiempoAdvertencia,
+            estado: r.estado,
+            alertaVisible: Boolean(r.anilloAlerta && r.anilloAlerta.visible)
+          }))
+        : [],
+      polvoSismo: Array.isArray(eventoDinamico3D.polvoSismo) ? eventoDinamico3D.polvoSismo.length : 0,
+      zonaHuaico: eventoDinamico3D.zonaHuaico ? { ...eventoDinamico3D.zonaHuaico } : null,
+      zonaParo: eventoDinamico3D.zonaParo ? { ...eventoDinamico3D.zonaParo } : null,
+      alpacas: Array.isArray(eventoDinamico3D.alpacas) ? eventoDinamico3D.alpacas.length : 0,
+      obstaculosEvento: obstaculos.filter(o => o && o.esEventoDinamico).length
     };
   }
 
@@ -6522,12 +8317,18 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
     const anchoPuenteMitad = puenteActual.ancho * 0.5;
     const distCentro = Math.abs(x - cx);
     const enBahiaPuesto = puestos.some(p => Math.hypot(x - p.x, z - p.z) <= p.radio + 2.4);
+    const atajoInfo = evaluarAtajoEn(mapaActual, x, z);
+    const desvioParoInfo = evaluarDesvioParoEn(x, z);
+    const huaicoInfo = evaluarZonaHuaicoEn(x, z);
+    const bacheInfo = calcularBacheEn(mapaActual, x, z);
     const enCarretera =
       (!enPuente && z <= 10 && z >= -LARGO_CARRETERA && distCentro <= ANCHO_CARRETERA * 0.5 + 0.75) ||
-      enBahiaPuesto;
+      enBahiaPuesto ||
+      atajoInfo.enAtajo ||
+      desvioParoInfo.enDesvioParo;
 
     const sobrePuenteValido = enPuente && distCentro <= anchoPuenteMitad + 0.5;
-    const rampaInfo = calcularAlturaRampaMapa(mapaActual, x, z);
+    const superficieInfo = calcularAlturaSuperficieMapa(mapaActual, x, z);
     const enHielo =
       !enPuente &&
       distCentro <= ANCHO_CARRETERA * 0.5 + 0.75 &&
@@ -6539,25 +8340,36 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       mapaActual.tramosCharcos.some(tramo => z <= tramo.zInicio && z >= tramo.zFin);
     const enLluvia = mapaActual.clima === 'lluvia';
     const enBarro =
-      !enPuente &&
-      !enCarretera &&
-      distCentro <= ANCHO_CARRETERA * 0.5 + 4.4 &&
-      Array.isArray(mapaActual.tramosBarro) &&
-      mapaActual.tramosBarro.some(tramo => z <= tramo.zInicio && z >= tramo.zFin);
+      huaicoInfo.enHuaico ||
+      (!enPuente &&
+        !enCarretera &&
+        distCentro <= ANCHO_CARRETERA * 0.5 + 4.4 &&
+        Array.isArray(mapaActual.tramosBarro) &&
+        mapaActual.tramosBarro.some(tramo => z <= tramo.zInicio && z >= tramo.zFin));
     const enTunel =
       Array.isArray(mapaActual.tramosTunel) &&
       mapaActual.tramosTunel.some(tramo => z <= tramo.zInicio && z >= tramo.zFin);
 
-    let alturaY = rampaInfo.altura;
+    let alturaY = desvioParoInfo.enDesvioParo
+      ? desvioParoInfo.alturaY
+      : atajoInfo.enAtajo
+        ? atajoInfo.alturaY
+        : superficieInfo.altura + (bacheInfo.enBache ? bacheInfo.desplazamientoBacheY : 0);
     if (enPuente && !sobrePuenteValido) {
       alturaY = -14;
     }
 
     let friccion = 0.74;
-    if (enHielo) {
+    if (huaicoInfo.enHuaico) {
+      friccion = 0.35;
+    } else if (enHielo) {
       friccion = 0.32;
     } else if (enCharco) {
-      friccion = 0.4;
+      friccion = 0.36;
+    } else if (desvioParoInfo.enDesvioParo) {
+      friccion = 0.86;
+    } else if (atajoInfo.enAtajo) {
+      friccion = atajoInfo.friccion;
     } else if (enBarro) {
       friccion = 0.46;
     } else if (sobrePuenteValido) {
@@ -6566,9 +8378,15 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       friccion = enLluvia ? 0.84 : mapaActual.id === 'dunas-costeras' ? 0.88 : 1.0;
     }
 
+    const vientoEfectivo = enTunel
+      ? 0
+      : sobrePuenteValido && Math.abs(vientoLateralActual) > 0.05
+        ? vientoLateralActual * 1.35
+        : vientoLateralActual;
+
     const zSeguro = limitar(z, -LARGO_CARRETERA + 8, 2);
     const xSeguro = calcularCentroCarreteraMapa(mapaActual, zSeguro);
-    const ySeguro = calcularAlturaRampaMapa(mapaActual, xSeguro, zSeguro).altura;
+    const ySeguro = calcularAlturaSuperficieMapa(mapaActual, xSeguro, zSeguro).altura;
     const dxSeguro =
       calcularCentroCarreteraMapa(mapaActual, zSeguro - 0.5) -
       calcularCentroCarreteraMapa(mapaActual, zSeguro + 0.5);
@@ -6582,11 +8400,19 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
       enHielo,
       enLluvia,
       enCharco,
+      enAquaplaning: enCharco,
       enBarro,
+      enHuaico: huaicoInfo.enHuaico,
+      empujeLateralHuaico: huaicoInfo.empujeLateral,
+      enDesvioParo: desvioParoInfo.enDesvioParo,
+      enAtajo: atajoInfo.enAtajo,
+      enBache: bacheInfo.enBache,
+      intensidadBache: bacheInfo.intensidadBache,
       enTunel,
-      enRampa: rampaInfo.enRampa,
-      vientoLateral: enTunel ? 0 : vientoLateralActual,
-      clima: mapaActual.clima,
+      enRampa: superficieInfo.enRampa,
+      pendienteRad: calcularPendienteMapa(mapaActual, z),
+      vientoLateral: vientoEfectivo,
+      clima: climaDinamicoOverride && climaDinamicoOverride.modo ? climaDinamicoOverride.modo : mapaActual.clima,
       biomaId: mapaActual.id,
       modoInfinito: false,
       limiteZMin: -LARGO_CARRETERA - 8,
@@ -6618,6 +8444,9 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
     }
     if (z < -LARGO_CARRETERA - 2 || z > 12) {
       return true;
+    }
+    if (evaluarAtajoEn(mapaActual, x, z).enAtajo || evaluarDesvioParoEn(x, z).enDesvioParo) {
+      return false;
     }
     const cx = calcularCentroCarreteraMapa(mapaActual, z);
     if (estaEnPuente(z) && Math.abs(x - cx) > puenteActual.ancho * 0.5 + 0.6) {
@@ -6670,11 +8499,15 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
 
   function obtenerEstadoClimaInstancia() {
     return {
-      clima: mapaActual.clima,
+      clima: climaDinamicoOverride && climaDinamicoOverride.modo ? climaDinamicoOverride.modo : mapaActual.clima,
       tipoParticulas: mapaActual.tipoClimaParticulas || 'ninguno',
       intensidad: mapaActual.intensidadClima || 0,
       vientoLateral: Number(vientoLateralActual.toFixed(2)),
       rafagaActiva: rafagaActivaActual,
+      rafagasPuenteActivas: rafagasPuenteActivas.length,
+      ondasCharcosActivas: ondasCharcosActivas.length,
+      nieblaDensidad: nieblaDensidadActual,
+      tipoNiebla: 'FogExp2',
       particulasActivas: particulasClima.length,
       biomaId: mapaActual.id
     };
@@ -6713,10 +8546,14 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
     return MAPAS_DISPONIBLES.find(item => item.id === mapaActual.id) || MAPAS_DISPONIBLES[0];
   }
 
-  function actualizar(dt = 0, tiempo, posicionJugador = null) {
+  function actualizar(dt = 0, tiempo, posicionJugador = null, eventoEstado = undefined) {
     tiempoInterno = typeof tiempo === 'number' ? tiempo : tiempoInterno + dt;
     const t = tiempoInterno;
     const paso = typeof dt === 'number' && Number.isFinite(dt) && dt > 0 ? dt : 0;
+
+    if (eventoEstado !== undefined) {
+      aplicarEventoDinamicoInstancia(eventoEstado, posicionJugador);
+    }
 
     if (modoEscenario === 'infinito' && generadorInfinito && posicionJugador) {
       actualizarTurnoInfinitoInstancia(posicionJugador);
@@ -6730,6 +8567,30 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
     } else {
       rafagaActivaActual = false;
       vientoLateralActual = 0;
+    }
+
+    actualizarFogDinamico(t);
+    actualizarEventoDinamico3D(paso, t, posicionJugador);
+
+    for (const raf of rafagasPuenteActivas) {
+      const dirV = vientoLateralActual >= 0 ? 1 : -1;
+      const velV = 12 + Math.abs(vientoLateralActual) * 4.5;
+      raf.offsetX += dirV * velV * raf.velocidad * paso;
+      if (raf.offsetX > 14) {
+        raf.offsetX = -14;
+      } else if (raf.offsetX < -14) {
+        raf.offsetX = 14;
+      }
+      raf.mesh.position.set(raf.baseX + raf.offsetX, raf.y + Math.sin(t * 3 + raf.fase) * 0.25, raf.z);
+      raf.mesh.scale.x = rafagaActivaActual ? 1.45 : 0.9;
+      if (raf.material) {
+        raf.material.opacity = rafagaActivaActual ? 0.78 : 0.36;
+      }
+    }
+
+    for (const ondaC of ondasCharcosActivas) {
+      const ciclo = (t * 1.35 + ondaC.fase) % 1;
+      ondaC.mesh.scale.setScalar(0.55 + ciclo * 1.45);
     }
 
     for (const nube of nubes) {
@@ -7145,6 +9006,9 @@ export function crearEscenario(scene, idMapa = DEFINICIONES_MAPAS[0].id, opcione
     obtenerTraficoVivo: obtenerTraficoVivoInstancia,
     obtenerTrenes: obtenerTrenesInstancia,
     obtenerEstadoClima: obtenerEstadoClimaInstancia,
+    establecerClimaDinamico: establecerClimaDinamicoInstancia,
+    aplicarEventoDinamico: aplicarEventoDinamicoInstancia,
+    obtenerEstadoEvento3D: obtenerEstadoEvento3DInstancia,
     puestoEn,
     estaEnPuente,
     marcarPuestoEntregado: marcarPuestoEntregadoInstancia,
@@ -7274,10 +9138,22 @@ export function obtenerEstadoClima() {
       };
 }
 
-export function actualizarEscenario(dt = 0, tiempo, posicionJugador = null) {
+export function actualizarEscenario(dt = 0, tiempo, posicionJugador = null, eventoEstado = undefined) {
   if (instanciaActiva) {
-    instanciaActiva.actualizar(dt, tiempo, posicionJugador);
+    instanciaActiva.actualizar(dt, tiempo, posicionJugador, eventoEstado);
   }
+}
+
+export function aplicarEventoDinamicoEscenario(eventoEstado, posicionJugador = null) {
+  return instanciaActiva ? instanciaActiva.aplicarEventoDinamico(eventoEstado, posicionJugador) : null;
+}
+
+export function obtenerEstadoEvento3D() {
+  return instanciaActiva ? instanciaActiva.obtenerEstadoEvento3D() : { activo: false, id: null, tipo: null, rocasSismo: [], polvoSismo: 0, zonaHuaico: null, zonaParo: null, alpacas: 0, obstaculosEvento: 0 };
+}
+
+export function establecerClimaDinamico(modo = null) {
+  return instanciaActiva ? instanciaActiva.establecerClimaDinamico(modo) : null;
 }
 
 export function obtenerObstaculos() {

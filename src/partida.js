@@ -12,6 +12,9 @@ import {
   ParanormalRadio,
   TuneoChichaVisuals,
   RADIO_STATIONS,
+  RADIO_AUDIO_TRACKS,
+  RADIO_DIAL_MUSICAL,
+  RADIO_DUCKING_ROGELIO,
   CHICHA_BUMPER_PHRASES,
   SANTITOS_RPG_CATALOG,
   FRANKENSTEIN_MODS
@@ -810,6 +813,7 @@ function crearSintetizadorAudio() {
   let pasoMusica = 0;
   let audioActivo = true;
   let musicaActiva = true;
+  let musicaSilenciadaPorRadio = false;
   let velocidadMotorActual = 0;
   let intensidadDerrapeActual = 0;
   let vehiculoAudioActual = 'la-chatita';
@@ -1621,7 +1625,7 @@ function crearSintetizadorAudio() {
   }
 
   function tocarPasoAmbiente() {
-    if (!audioActivo || !musicaActiva || !ctx || !masterGain || ctx.state !== 'running') {
+    if (!audioActivo || !musicaActiva || musicaSilenciadaPorRadio || !ctx || !masterGain || ctx.state !== 'running') {
       return;
     }
     const tema = obtenerTemaActual();
@@ -1651,7 +1655,7 @@ function crearSintetizadorAudio() {
   }
 
   function iniciarMusicaAmbiente() {
-    if (!audioActivo || !musicaActiva) {
+    if (!audioActivo || !musicaActiva || musicaSilenciadaPorRadio) {
       return false;
     }
     const contexto = asegurarContexto(true);
@@ -1676,6 +1680,16 @@ function crearSintetizadorAudio() {
     temporizadorMusica = null;
   }
 
+  function establecerSilencioMusicaPorRadio(silenciar) {
+    musicaSilenciadaPorRadio = Boolean(silenciar);
+    if (musicaSilenciadaPorRadio) {
+      detenerMusicaAmbiente();
+    } else if (audioActivo && musicaActiva && ctx) {
+      iniciarMusicaAmbiente();
+    }
+    return musicaSilenciadaPorRadio;
+  }
+
   function alternarAudio(forzar) {
     audioActivo = typeof forzar === 'boolean' ? forzar : !audioActivo;
     if (ctx && masterGain) {
@@ -1684,7 +1698,7 @@ function crearSintetizadorAudio() {
     if (!audioActivo) {
       silenciarContinuos();
       detenerMusicaAmbiente();
-    } else if (musicaActiva && ctx) {
+    } else if (musicaActiva && !musicaSilenciadaPorRadio && ctx) {
       asegurarContexto(false);
       iniciarMusicaAmbiente();
     }
@@ -1693,7 +1707,7 @@ function crearSintetizadorAudio() {
 
   function alternarMusica(forzar) {
     musicaActiva = typeof forzar === 'boolean' ? forzar : !musicaActiva;
-    if (!musicaActiva || !audioActivo) {
+    if (!musicaActiva || !audioActivo || musicaSilenciadaPorRadio) {
       detenerMusicaAmbiente();
     } else if (ctx) {
       iniciarMusicaAmbiente();
@@ -1712,7 +1726,8 @@ function crearSintetizadorAudio() {
       factorTempo: musicaUrgente ? FACTOR_TEMPO_URGENCIA : 1,
       pulsoTensionActivo: musicaUrgente,
       intervaloPasoMs: calcularIntervaloPasoMs(),
-      musicaEnCurso: temporizadorMusica !== null
+      musicaEnCurso: temporizadorMusica !== null,
+      musicaSilenciadaPorRadio
     };
   }
 
@@ -1720,6 +1735,7 @@ function crearSintetizadorAudio() {
     return {
       audioActivo,
       musicaActiva,
+      musicaSilenciadaPorRadio,
       inicializado: Boolean(ctx),
       estadoContexto: ctx ? ctx.state : 'inactivo',
       velocidadMotor: velocidadMotorActual,
@@ -1796,6 +1812,8 @@ function crearSintetizadorAudio() {
     obtenerEstadoMusica,
     iniciarMusicaAmbiente,
     detenerMusicaAmbiente,
+    establecerSilencioMusicaPorRadio,
+    estaMusicaSilenciadaPorRadio: () => musicaSilenciadaPorRadio,
     alternarAudio,
     alternarMusica,
     estaAudioActivo: () => audioActivo,
@@ -2148,6 +2166,13 @@ export function registrarUsoBocina(cantidad = 1) {
   const inc = esNumeroValido(cantidad) && cantidad > 0 ? Math.round(cantidad) : 1;
   progresoCarrera.estadisticas.bocinazos += inc;
   motorEventosAndinos.responderConBocina(tickSimulacionAndina);
+  ultimoReporteEventos = motorEventosAndinos.getState();
+  if (dependencias.escenario && typeof dependencias.escenario.aplicarEventoDinamico === 'function') {
+    const posActual = dependencias.vehiculo && typeof dependencias.vehiculo.obtenerPosicion === 'function'
+      ? dependencias.vehiculo.obtenerPosicion()
+      : null;
+    dependencias.escenario.aplicarEventoDinamico(ultimoReporteEventos, posActual);
+  }
   persistirProgreso();
   evaluarLogros();
   return progresoCarrera.estadisticas.bocinazos;
@@ -3066,10 +3091,30 @@ export function dispararEventoAndino(tipo = TIPOS_EVENTO_ANDINO.HUAICO, contexto
     tickSimulacionAndina
   );
   ultimoReporteEventos = motorEventosAndinos.getState();
+  const tipoActivo = ultimoReporteEventos.activeEvent ? ultimoReporteEventos.activeEvent.type : null;
   if (res.ok && dependencias.vehiculo && typeof dependencias.vehiculo.aplicarEfectosEventoExterno === 'function') {
-    dependencias.vehiculo.aplicarEfectosEventoExterno(ultimoReporteEventos.effects);
+    dependencias.vehiculo.aplicarEfectosEventoExterno(ultimoReporteEventos.effects, tipoActivo);
+  }
+  if (res.ok && dependencias.escenario && typeof dependencias.escenario.aplicarEventoDinamico === 'function') {
+    const posActual = contexto.posicion || (dependencias.vehiculo && typeof dependencias.vehiculo.obtenerPosicion === 'function'
+      ? dependencias.vehiculo.obtenerPosicion()
+      : null);
+    dependencias.escenario.aplicarEventoDinamico(ultimoReporteEventos, posActual);
   }
   return res;
+}
+
+function sincronizarRadioYMusica(activarReproduccion = false) {
+  const audioGlobal = audio.estaAudioActivo();
+  radioCumbre.setGlobalAudioEnabled(audioGlobal);
+  const st = radioCumbre.getState();
+  const silenciarSintetica = Boolean(st.poweredOn || st.muted);
+  audio.establecerSilencioMusicaPorRadio(silenciarSintetica);
+  if (activarReproduccion && st.poweredOn && !st.muted && audioGlobal) {
+    radioCumbre.activatePlayback();
+  }
+  ultimoReporteRadio = radioCumbre.getState();
+  return ultimoReporteRadio;
 }
 
 export function obtenerEstadoRadioAndina() {
@@ -3077,18 +3122,32 @@ export function obtenerEstadoRadioAndina() {
     cumbreAM: radioCumbre.getState(),
     paranormal: radioParanormal.getTelemetry(horaDiaAndina),
     horaDiaAndina: Number(horaDiaAndina.toFixed(2)),
-    estaciones: RADIO_STATIONS
+    estaciones: RADIO_STATIONS,
+    pistasAudio: RADIO_AUDIO_TRACKS,
+    dialMusical: RADIO_DIAL_MUSICAL
   };
 }
 
 export function sintonizarRadioAndina(freqOEstacion) {
+  if (freqOEstacion === undefined || freqOEstacion === null) {
+    return sintonizarSiguienteRadioAndina();
+  }
+  if (!radioCumbre.getState().poweredOn) {
+    radioCumbre.setPower(true, tickSimulacionAndina);
+  }
   if (typeof freqOEstacion === 'number') {
     const tuned = radioCumbre.tuneFrequency(freqOEstacion, tickSimulacionAndina);
-    ultimoReporteRadio = radioCumbre.getState();
+    sincronizarRadioYMusica(true);
     return { ok: true, ...tuned };
   }
   const res = radioCumbre.selectStation(freqOEstacion, tickSimulacionAndina);
-  ultimoReporteRadio = radioCumbre.getState();
+  sincronizarRadioYMusica(Boolean(res && res.ok));
+  return res;
+}
+
+export function sintonizarSiguienteRadioAndina() {
+  const res = radioCumbre.cycleStation(tickSimulacionAndina);
+  sincronizarRadioYMusica(Boolean(res && res.ok));
   return res;
 }
 
@@ -3096,8 +3155,33 @@ export function alternarRadioAndina(encendida = null) {
   const estadoActualRadio = radioCumbre.getState().poweredOn;
   const siguiente = typeof encendida === 'boolean' ? encendida : !estadoActualRadio;
   const resultado = radioCumbre.setPower(siguiente, tickSimulacionAndina);
-  ultimoReporteRadio = radioCumbre.getState();
+  sincronizarRadioYMusica(resultado);
   return resultado;
+}
+
+export function alternarSilencioRadioAndina(forzar = null) {
+  const silenciada = radioCumbre.toggleMute(forzar, tickSimulacionAndina);
+  sincronizarRadioYMusica(!silenciada);
+  notificarCambioEstado('radio-silencio', { silenciada });
+  return silenciada;
+}
+
+export function aplicarDuckingRadioDonRogelio(activo = true, duracionMs = 4200) {
+  const factor = activo ? RADIO_DUCKING_ROGELIO : 1;
+  const aplicado = radioCumbre.setDuckingFactor(factor, activo ? duracionMs : 0);
+  ultimoReporteRadio = radioCumbre.getState();
+  return aplicado;
+}
+
+export function detenerRadioAndina() {
+  radioCumbre.stopPlayback();
+  radioCumbre.setDuckingFactor(1, 0);
+  ultimoReporteRadio = radioCumbre.getState();
+  return ultimoReporteRadio;
+}
+
+export function establecerFabricaAudioRadio(fabrica = null) {
+  return radioCumbre.setAudioFactory(fabrica);
 }
 
 export function establecerHoraAndina(horas = 10) {
@@ -4316,6 +4400,12 @@ export function reiniciarPartida(idMapa = null, opciones = {}) {
   inicializarCargaTurno(opts.tipoCarga || progresoCarrera.garaje.tipoCargaSeleccionado);
   motorEventosAndinos.reset(22);
   ultimoReporteEventos = motorEventosAndinos.getState();
+  if (dependencias.escenario && typeof dependencias.escenario.aplicarEventoDinamico === 'function') {
+    dependencias.escenario.aplicarEventoDinamico(ultimoReporteEventos, null);
+  }
+  if (dependencias.vehiculo && typeof dependencias.vehiculo.aplicarEfectosEventoExterno === 'function') {
+    dependencias.vehiculo.aplicarEfectosEventoExterno(null, null);
+  }
   ultimoReporteRadio = radioCumbre.getState();
   ultimoReporteParanormal = radioParanormal.getTelemetry(horaDiaAndina);
   reiniciarTiempoEscala();
@@ -4507,8 +4597,17 @@ export function actualizarPartida(dt, telemetria = null) {
         avalancheNoiseDb: ultimoReporteQuimica.avalancheNoiseDb,
         tick: tickSimulacionAndina
       });
+      const tipoEventoActivo = ultimoReporteEventos.active && ultimoReporteEventos.activeEvent
+        ? ultimoReporteEventos.activeEvent.type
+        : null;
       if (dependencias.vehiculo && typeof dependencias.vehiculo.aplicarEfectosEventoExterno === 'function') {
-        dependencias.vehiculo.aplicarEfectosEventoExterno(ultimoReporteEventos.effects);
+        dependencias.vehiculo.aplicarEfectosEventoExterno(
+          ultimoReporteEventos.active ? ultimoReporteEventos.effects : null,
+          tipoEventoActivo
+        );
+      }
+      if (dependencias.escenario && typeof dependencias.escenario.aplicarEventoDinamico === 'function') {
+        dependencias.escenario.aplicarEventoDinamico(ultimoReporteEventos, telemetria.posicion || null);
       }
 
       const repRadio = radioCumbre.step(paso, {
@@ -4521,9 +4620,17 @@ export function actualizarPartida(dt, telemetria = null) {
       });
       ultimoReporteRadio = radioCumbre.getState();
       if (repRadio.startedBroadcast && dependencias.interfaz && typeof dependencias.interfaz.transmitirWalkieTalkie === 'function') {
-        dependencias.interfaz.transmitirWalkieTalkie(repRadio.startedBroadcast.text, {
-          canal: `${repRadio.frequencyKhz} AM · ${repRadio.stationName}`
-        });
+        const b = repRadio.startedBroadcast;
+        const esBoletinEvento = Boolean(b.eventType);
+        const compatibleConEvento = tipoEventoActivo
+          ? Boolean(esBoletinEvento && b.eventType === tipoEventoActivo)
+          : !esBoletinEvento;
+        if (compatibleConEvento && !tipoEventoActivo) {
+          dependencias.interfaz.transmitirWalkieTalkie(b.text, {
+            canal: `${repRadio.frequencyKhz} AM · ${repRadio.stationName}`,
+            eventoTipo: 'ninguno'
+          });
+        }
       }
 
       ultimoReporteParanormal = radioParanormal.step(paso, {
@@ -4641,7 +4748,8 @@ export function manejarTeclaPartida(evento, contexto = {}) {
     return { accion: 'bocina', ok: false };
   }
   if (tecla === 'm' || codigo === 'KeyM') {
-    return { accion: 'audio', audioActivo: alternarAudio() };
+    const silenciada = alternarSilencioRadioAndina();
+    return { accion: 'radio_silencio', silenciada, audioActivo: audio.estaAudioActivo() };
   }
   return null;
 }
@@ -4692,6 +4800,8 @@ export function limpiarRecordsMapas() {
 
 export function alternarAudio(forzar) {
   const activo = audio.alternarAudio(forzar);
+  radioCumbre.setGlobalAudioEnabled(activo);
+  ultimoReporteRadio = radioCumbre.getState();
   notificarCambioEstado('audio', { audioActivo: activo });
   return activo;
 }
@@ -4753,11 +4863,18 @@ export function reproducirSonidoEscudo() {
 
 export function iniciarMusicaAmbiente() {
   audio.establecerTemaBioma(mapaActual);
+  const stRadio = radioCumbre.getState();
+  if (stRadio.poweredOn) {
+    sincronizarRadioYMusica(true);
+    return false;
+  }
+  audio.establecerSilencioMusicaPorRadio(stRadio.muted);
   return audio.iniciarMusicaAmbiente();
 }
 
 export function detenerMusicaAmbiente() {
   audio.detenerMusicaAmbiente();
+  detenerRadioAndina();
 }
 
 export function establecerTemaMusicalBioma(idMapa = mapaActual) {
@@ -4773,6 +4890,7 @@ export function actualizarAudioClima(clima = {}) {
 }
 
 export function reproducirRogerBeepWalkie(duracionMs = 420) {
+  aplicarDuckingRadioDonRogelio(true, Math.max(1200, Number(duracionMs) || 420));
   return audio.reproducirVozWalkieTalkie(duracionMs);
 }
 
@@ -4805,6 +4923,7 @@ export function obtenerEstadoAudio() {
 }
 
 export function destruirAudio() {
+  detenerRadioAndina();
   audio.destruir();
 }
 
@@ -4950,7 +5069,15 @@ export function crearPartida(opciones = {}) {
     dispararEventoAndino,
     obtenerEstadoRadioAndina,
     sintonizarRadioAndina,
+    sintonizarSiguienteRadioAndina,
     alternarRadioAndina,
+    alternarSilencioRadioAndina,
+    aplicarDuckingRadioDonRogelio,
+    detenerRadioAndina,
+    establecerFabricaAudioRadio,
+    RADIO_AUDIO_TRACKS,
+    RADIO_DIAL_MUSICAL,
+    RADIO_DUCKING_ROGELIO,
     establecerHoraAndina,
     ofrecerChallaAndina,
     responderPasajeraFantasma,

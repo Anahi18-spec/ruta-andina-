@@ -19,7 +19,7 @@ import {
 import { TuneoChichaVisuals } from './radio_chicha.js';
 import { catalogoAssets } from './catalogo_assets.js';
 
-export const MODOS_CAMARA = ['dinamica', 'carga', 'panoramica'];
+export const MODOS_CAMARA = ['dinamica', 'carga', 'panoramica', 'cabina'];
 
 export const ESCALA_SLOW_MO_VEHICULO = 0.35;
 export const DURACION_SLOW_MO_VEHICULO = 0.45;
@@ -533,6 +533,10 @@ export function crearVehiculo(scene, opciones = {}) {
     fuerzaLateralEvento: 0,
     factorFriccionEvento: 1,
     factorVelocidadEvento: 1,
+    tipoEventoExterno: null,
+    enHuaico: false,
+    enAquaplaning: false,
+    friccionEfectiva: 1,
     tickFisica: 0
   };
 
@@ -569,6 +573,19 @@ export function crearVehiculo(scene, opciones = {}) {
   const modeloVehiculoGrupo = new THREE.Group();
   const modeloVehiculoGLBGrupo = new THREE.Group();
   modeloVehiculoGLBGrupo.name = 'modelo_vehiculo_glb';
+  const cabinaPrimeraPersonaGrupo = new THREE.Group();
+  cabinaPrimeraPersonaGrupo.name = 'cabina_primera_persona_grupo';
+  cabinaPrimeraPersonaGrupo.position.set(0, 1.72, -0.25);
+  cabinaPrimeraPersonaGrupo.visible = false;
+  const cabinaPrimeraPersonaGLBGrupo = new THREE.Group();
+  cabinaPrimeraPersonaGLBGrupo.name = 'cabina_primera_persona_glb';
+  const cabinaPrimeraPersonaFallbackGrupo = new THREE.Group();
+  cabinaPrimeraPersonaFallbackGrupo.name = 'cabina_primera_persona_fallback';
+  const cabinaParabrisasFxGrupo = new THREE.Group();
+  cabinaParabrisasFxGrupo.name = 'cabina_parabrisas_fx';
+  cabinaPrimeraPersonaGrupo.add(cabinaPrimeraPersonaGLBGrupo);
+  cabinaPrimeraPersonaGrupo.add(cabinaPrimeraPersonaFallbackGrupo);
+  cabinaPrimeraPersonaGrupo.add(cabinaParabrisasFxGrupo);
   const mejorasGrupo = new THREE.Group();
   const ruedasContenedorGrupo = new THREE.Group();
   const ruedasProceduralesGrupo = new THREE.Group();
@@ -579,6 +596,7 @@ export function crearVehiculo(scene, opciones = {}) {
   ruedasContenedorGrupo.add(ruedasGLBGrupo);
   carroceriaGrupo.add(modeloVehiculoGrupo);
   carroceriaGrupo.add(modeloVehiculoGLBGrupo);
+  carroceriaGrupo.add(cabinaPrimeraPersonaGrupo);
   carroceriaGrupo.add(mejorasGrupo);
   tuneoChicha.applyToMesh(carroceriaGrupo, THREE);
   grupo.add(carroceriaGrupo);
@@ -601,6 +619,35 @@ export function crearVehiculo(scene, opciones = {}) {
   let promesaSombreroCabinaGLB = null;
   let parachoquesGLBContenedor = null;
   let promesaVehiculoGLB = null;
+  let tokenCabinaPrimeraPersonaGLB = 0;
+  let cabinaPrimeraPersonaGLBActivo = null;
+  let promesaCabinaPrimeraPersonaGLB = null;
+  let cabinaPivotesGLB = { volante: null, palanca: null, colgante: null, baseVolante: null, basePalanca: null, baseColgante: null };
+  let cabinaPivotesFallback = { volante: null, palanca: null, colgante: null, baseVolante: null, basePalanca: null, baseColgante: null };
+  const cabinaParticulasParabrisas = [];
+  const ALTURA_CABINA_POR_VEHICULO = Object.freeze({
+    'la-chatita': 1.72,
+    'el-toro': 1.78,
+    'el-condor': 1.64,
+    'el-titan': 1.94
+  });
+  const cabinaEstado = {
+    anguloVolanteRad: 0,
+    palancaAngX: 0,
+    palancaAngZ: 0,
+    colganteAngX: 0,
+    colganteVelX: 0,
+    colganteAngZ: 0,
+    colganteVelZ: 0,
+    camPitch: 0,
+    camRoll: 0,
+    camHeave: 0,
+    camSwayX: 0,
+    camLagZ: 0,
+    tipoEfectoParabrisas: 'ninguno',
+    intensidadEfectoParabrisas: 0,
+    particulasParabrisasActivas: 0
+  };
 
   const OFFSET_Y_SOMBRERO_GLB = Object.freeze({
     'gorra-clasica': 0.03,
@@ -1491,6 +1538,357 @@ export function crearVehiculo(scene, opciones = {}) {
     modeloVehiculoGrupo.visible = true;
     ruedasProceduralesGrupo.visible = true;
     conductorGrupo.visible = true;
+    sincronizarVisibilidadCamara();
+  }
+
+  function capturarBaseRotacionNodo(nodo) {
+    if (!nodo || !nodo.rotation) {
+      return { x: 0, y: 0, z: 0 };
+    }
+    return {
+      x: Number(nodo.rotation.x) || 0,
+      y: Number(nodo.rotation.y) || 0,
+      z: Number(nodo.rotation.z) || 0
+    };
+  }
+
+  function sincronizarVisibilidadCamara() {
+    const enCabina = MODOS_CAMARA[estado.modoCamaraIndice] === 'cabina';
+    const tieneGlbVehiculo = Boolean(modeloVehiculoGLBActivo);
+    const tieneGlbCabina = Boolean(cabinaPrimeraPersonaGLBActivo);
+    cabinaPrimeraPersonaGrupo.visible = enCabina;
+    cabinaPrimeraPersonaGLBGrupo.visible = enCabina && tieneGlbCabina;
+    cabinaPrimeraPersonaFallbackGrupo.visible = enCabina && !tieneGlbCabina;
+    cabinaParabrisasFxGrupo.visible = enCabina;
+    modeloVehiculoGrupo.visible = !enCabina && !tieneGlbVehiculo;
+    modeloVehiculoGLBGrupo.visible = !enCabina && tieneGlbVehiculo;
+    conductorGrupo.visible = !enCabina && !tieneGlbVehiculo;
+    volanteGrupo.visible = !enCabina && !tieneGlbVehiculo;
+    mejorasGrupo.visible = !enCabina;
+    ruedasProceduralesGrupo.visible = !tieneGlbVehiculo;
+    ruedasGLBGrupo.visible = tieneGlbVehiculo;
+  }
+
+  function construirCabinaPrimeraPersonaFallback() {
+    limpiarGrupo(cabinaPrimeraPersonaFallbackGrupo);
+    const matTablero = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x262c33 }));
+    const matMarco = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x1b2026 }));
+    const matPanel = registrar(
+      GoldSrcMaterialFactory.crearMaterialAutoiluminado({ color: 0x3b4d40 })
+    );
+    const matAguayo = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0xd9463e }));
+    const matAcentoAmbar = registrar(
+      GoldSrcMaterialFactory.crearMaterialAutoiluminado({ color: 0xfbbf24 })
+    );
+    const matVolanteCabina = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x16191e }));
+    const matEspejo = registrar(GoldSrcMaterialFactory.crearMaterialDifuso({ color: 0x7da4bd }));
+
+    const tableroGrupo = new THREE.Group();
+    tableroGrupo.name = 'cabina_tablero';
+    cabinaPrimeraPersonaFallbackGrupo.add(tableroGrupo);
+
+    const cuerpoTablero = crearMesh(new THREE.BoxGeometry(1.76, 0.38, 0.56), matTablero, tableroGrupo, false);
+    cuerpoTablero.position.set(0, -0.44, -0.78);
+
+    const visorInstrumentos = crearMesh(new THREE.BoxGeometry(0.68, 0.2, 0.08), matPanel, tableroGrupo, false);
+    visorInstrumentos.position.set(-0.26, -0.34, -0.57);
+
+    const agujaVel = crearMesh(new THREE.BoxGeometry(0.18, 0.03, 0.02), matAcentoAmbar, tableroGrupo, false);
+    agujaVel.position.set(-0.26, -0.34, -0.52);
+
+    const mantaAguayo = crearMesh(new THREE.BoxGeometry(0.54, 0.03, 0.34), matAguayo, tableroGrupo, false);
+    mantaAguayo.position.set(0.46, -0.25, -0.78);
+
+    const barraSuperior = crearMesh(new THREE.BoxGeometry(1.82, 0.1, 0.14), matMarco, tableroGrupo, false);
+    barraSuperior.position.set(0, 0.48, -0.66);
+
+    for (const sx of [-0.88, 0.88]) {
+      const pilar = crearMesh(new THREE.BoxGeometry(0.09, 1.06, 0.14), matMarco, tableroGrupo, false);
+      pilar.position.set(sx, -0.02, -0.66);
+      pilar.rotation.z = sx < 0 ? -0.06 : 0.06;
+    }
+
+    const retrovisor = crearMesh(new THREE.BoxGeometry(0.28, 0.07, 0.03), matEspejo, tableroGrupo, false);
+    retrovisor.position.set(0, 0.34, -0.63);
+
+    const volantePivote = new THREE.Group();
+    volantePivote.name = 'volante_pivote';
+    volantePivote.position.set(-0.28, -0.3, -0.5);
+    volantePivote.rotation.x = -0.35;
+    cabinaPrimeraPersonaFallbackGrupo.add(volantePivote);
+
+    crearMesh(new THREE.TorusGeometry(0.22, 0.024, 6, 14), matVolanteCabina, volantePivote, false);
+    crearMesh(new THREE.BoxGeometry(0.4, 0.035, 0.025), matVolanteCabina, volantePivote, false);
+    const radioInf = crearMesh(new THREE.BoxGeometry(0.038, 0.2, 0.025), matVolanteCabina, volantePivote, false);
+    radioInf.position.set(0, -0.1, 0);
+    const centroBocina = crearMesh(new THREE.CylinderGeometry(0.048, 0.048, 0.03, 8), matAcentoAmbar, volantePivote, false);
+    centroBocina.rotation.x = Math.PI * 0.5;
+
+    const palancaPivote = new THREE.Group();
+    palancaPivote.name = 'palanca_pivote';
+    palancaPivote.position.set(0.2, -0.55, -0.48);
+    cabinaPrimeraPersonaFallbackGrupo.add(palancaPivote);
+
+    const astaPalanca = crearMesh(new THREE.CylinderGeometry(0.012, 0.014, 0.28, 6), matMarco, palancaPivote, false);
+    astaPalanca.position.set(0, 0.14, 0);
+    const pomoPalanca = crearMesh(new THREE.OctahedronGeometry(0.034, 0), matAcentoAmbar, palancaPivote, false);
+    pomoPalanca.position.set(0, 0.29, 0);
+
+    const colgantePivote = new THREE.Group();
+    colgantePivote.name = 'colgante_pivote';
+    colgantePivote.position.set(0, 0.29, -0.64);
+    cabinaPrimeraPersonaFallbackGrupo.add(colgantePivote);
+
+    const cordel = crearMesh(new THREE.CylinderGeometry(0.004, 0.004, 0.1, 5), matAcentoAmbar, colgantePivote, false);
+    cordel.position.set(0, -0.05, 0);
+    const amuleto = crearMesh(new THREE.OctahedronGeometry(0.036, 0), matAguayo, colgantePivote, false);
+    amuleto.position.set(0, -0.13, 0);
+
+    cabinaPivotesFallback = {
+      volante: volantePivote,
+      palanca: palancaPivote,
+      colgante: colgantePivote,
+      baseVolante: capturarBaseRotacionNodo(volantePivote),
+      basePalanca: capturarBaseRotacionNodo(palancaPivote),
+      baseColgante: capturarBaseRotacionNodo(colgantePivote)
+    };
+  }
+
+  function construirEfectoParabrisasCabina() {
+    limpiarGrupo(cabinaParabrisasFxGrupo);
+    cabinaParticulasParabrisas.length = 0;
+    const geoGota = registrar(new THREE.PlaneGeometry(0.016, 0.068));
+    const geoPolvo = registrar(new THREE.PlaneGeometry(0.034, 0.034));
+    const total = 24;
+    for (let i = 0; i < total; i++) {
+      const esGota = i < 14;
+      const mat = registrar(
+        GoldSrcMaterialFactory.crearMaterialAutoiluminado({
+          color: esGota ? 0xbae6fd : 0xd6b588,
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        })
+      );
+      const mesh = new THREE.Mesh(esGota ? geoGota : geoPolvo, mat);
+      mesh.visible = false;
+      mesh.name = esGota ? `cabina_gota_${i}` : `cabina_polvo_${i}`;
+      cabinaParabrisasFxGrupo.add(mesh);
+      const lado = i % 2 === 0 ? -1 : 1;
+      const bandaX = lado * (0.46 + ((i * 37) % 34) * 0.01);
+      const baseY = -0.2 + ((i * 53) % 62) * 0.01;
+      cabinaParticulasParabrisas.push({
+        mesh,
+        material: mat,
+        esGota,
+        lado,
+        x: esGota ? ((i * 19) % 156) * 0.01 - 0.78 : bandaX,
+        y: baseY,
+        fase: (i / total) * Math.PI * 2,
+        velocidad: 0.42 + (i % 5) * 0.14
+      });
+    }
+  }
+
+  function actualizarEfectoParabrisasCabina(paso, infoTerreno) {
+    const enCabina = MODOS_CAMARA[estado.modoCamaraIndice] === 'cabina';
+    const clima = infoTerreno && typeof infoTerreno.clima === 'string' ? infoTerreno.clima : '';
+    const velocidadAbs = Math.abs(estado.velocidad);
+    const hayLluvia = Boolean(
+      infoTerreno && (infoTerreno.enLluvia || infoTerreno.enCharco || clima === 'lluvia')
+    ) || estado.enAquaplaning;
+    const hayNieve = Boolean(infoTerreno && (infoTerreno.enHielo || clima === 'helado'));
+    const hayLodo = estado.enHuaico || Boolean(infoTerreno && infoTerreno.enBarro);
+    const hayCeniza = clima === 'volcanico' || clima === 'caverna';
+    const hayPolvo =
+      Boolean(infoTerreno && !infoTerreno.enCarretera && velocidadAbs > 1.5) ||
+      estado.derrapando ||
+      estado.sacudidaExterna > 0.08 ||
+      clima === 'dorado' ||
+      clima === 'ventoso' ||
+      velocidadAbs > 3.0;
+
+    let tipo = 'ninguno';
+    let intensidad = 0;
+    if (hayLluvia) {
+      tipo = 'lluvia';
+      intensidad = limitar(0.55 + velocidadAbs * 0.02 + (estado.enAquaplaning ? 0.25 : 0), 0.45, 1);
+    } else if (hayLodo) {
+      tipo = 'lodo';
+      intensidad = limitar(0.52 + velocidadAbs * 0.025, 0.45, 1);
+    } else if (hayNieve) {
+      tipo = 'nieve';
+      intensidad = limitar(0.45 + velocidadAbs * 0.018, 0.38, 0.9);
+    } else if (hayCeniza) {
+      tipo = 'ceniza';
+      intensidad = limitar(0.38 + velocidadAbs * 0.016 + estado.sacudidaExterna * 0.35, 0.32, 0.88);
+    } else if (hayPolvo) {
+      tipo = 'polvo';
+      const basePolvo = clima === 'dorado' || clima === 'ventoso' || estado.sacudidaExterna > 0.08 ? 0.38 : 0.16;
+      intensidad = limitar(
+        basePolvo + velocidadAbs * 0.016 + (estado.derrapando ? 0.26 : 0) + estado.sacudidaExterna * 0.4,
+        0.15,
+        0.85
+      );
+    }
+
+    cabinaEstado.tipoEfectoParabrisas = tipo;
+    cabinaEstado.intensidadEfectoParabrisas = Number(intensidad.toFixed(3));
+
+    if (!enCabina || tipo === 'ninguno' || intensidad <= 0.02) {
+      cabinaEstado.particulasParabrisasActivas = 0;
+      for (const p of cabinaParticulasParabrisas) {
+        p.mesh.visible = false;
+      }
+      return;
+    }
+
+    const vientoX =
+      (infoTerreno && typeof infoTerreno.vientoLateral === 'number' ? infoTerreno.vientoLateral * 0.08 : 0) -
+      estado.anguloDireccion * 0.28;
+    let activas = 0;
+    const zMarco = -0.655;
+
+    for (const p of cabinaParticulasParabrisas) {
+      const usarParticula =
+        tipo === 'lluvia'
+          ? p.esGota || intensidad > 0.72
+          : !p.esGota || tipo === 'nieve';
+      if (!usarParticula) {
+        p.mesh.visible = false;
+        continue;
+      }
+      activas += 1;
+      p.mesh.visible = true;
+      p.fase += paso * (1.8 + velocidadAbs * 0.14);
+
+      if (tipo === 'lluvia') {
+        p.y -= paso * (p.velocidad * (1.25 + velocidadAbs * 0.06));
+        p.x += vientoX * paso;
+        if (p.y < -0.24) {
+          p.y = 0.44;
+          p.x = Math.abs(p.x) < 0.34 ? p.lado * (0.42 + (p.fase % 0.36)) : p.x;
+        }
+        if (p.x < -0.82) p.x = 0.8;
+        if (p.x > 0.82) p.x = -0.8;
+        p.material.color.setHex(estado.enAquaplaning ? 0x7dd3fc : 0xbae6fd);
+        p.material.opacity = limitar(0.28 + intensidad * 0.36, 0.2, 0.68);
+        p.mesh.rotation.z = limitar(-vientoX * 0.65, -0.45, 0.45);
+        p.mesh.scale.set(1, 0.85 + Math.min(0.8, velocidadAbs * 0.03), 1);
+      } else {
+        const dirY = tipo === 'nieve' ? -0.42 : 0.22;
+        p.y += paso * p.velocidad * dirY + Math.sin(p.fase) * 0.03 * paso;
+        p.x += (vientoX * 0.7 + Math.cos(p.fase * 0.8) * 0.08) * paso;
+        if (p.y > 0.44) p.y = -0.22;
+        if (p.y < -0.24) p.y = 0.42;
+        if (Math.abs(p.x) < 0.38) {
+          p.x = p.lado * (0.44 + Math.abs(Math.sin(p.fase)) * 0.34);
+        }
+        if (p.x < -0.82) p.x = -0.48;
+        if (p.x > 0.82) p.x = 0.48;
+        const colorParticula =
+          tipo === 'nieve' ? 0xe0f2fe : tipo === 'lodo' ? 0x78502e : tipo === 'ceniza' ? 0xa8a29e : 0xd6b588;
+        p.material.color.setHex(colorParticula);
+        p.material.opacity = limitar(0.16 + intensidad * 0.32, 0.14, 0.56);
+        p.mesh.rotation.z = p.fase * 0.35;
+        p.mesh.scale.setScalar(0.8 + Math.abs(Math.sin(p.fase)) * 0.45);
+      }
+      p.mesh.position.set(p.x, p.y, zMarco);
+    }
+    cabinaEstado.particulasParabrisasActivas = activas;
+  }
+
+  function desactivarCabinaPrimeraPersonaGLB() {
+    limpiarGrupo(cabinaPrimeraPersonaGLBGrupo);
+    cabinaPrimeraPersonaGLBActivo = null;
+    cabinaPivotesGLB = { volante: null, palanca: null, colgante: null, baseVolante: null, basePalanca: null, baseColgante: null };
+    sincronizarVisibilidadCamara();
+  }
+
+  async function cargarModeloCabinaPrimeraPersonaGLB(opcionesGltf = {}) {
+    if (!catalogoVehiculo || typeof catalogoVehiculo.cargarModeloGLBGoldSrc !== 'function') {
+      return { ok: false, usandoFallbackProcedural: true, motivo: 'catalogo-no-disponible' };
+    }
+    const token = ++tokenCabinaPrimeraPersonaGLB;
+    try {
+      const res = await catalogoVehiculo.cargarModeloGLBGoldSrc('cabinaPrimeraPersona', opcionesGltf);
+      if (token !== tokenCabinaPrimeraPersonaGLB) {
+        return { ok: false, usandoFallbackProcedural: true, motivo: 'carga-obsoleta' };
+      }
+      if (!res || !res.escena) {
+        return { ok: false, usandoFallbackProcedural: true, motivo: 'escena-vacia' };
+      }
+      desactivarCabinaPrimeraPersonaGLB();
+      const escenaGlb = res.escena;
+      escenaGlb.name = 'cabina_primera_persona_glb_raiz';
+      GltfModelNormalizer.normalizarMatricesLocales(escenaGlb);
+      GoldSrcMaterialFactory.aplicarPoliticaEscena(escenaGlb);
+      escenaGlb.traverse((nodo) => {
+        if (nodo && (nodo.isMesh || nodo.isSkinnedMesh)) {
+          nodo.castShadow = false;
+        }
+      });
+      cabinaPrimeraPersonaGLBGrupo.add(escenaGlb);
+
+      const volante = typeof escenaGlb.getObjectByName === 'function' ? escenaGlb.getObjectByName('volante_pivote') : null;
+      const palanca = typeof escenaGlb.getObjectByName === 'function' ? escenaGlb.getObjectByName('palanca_pivote') : null;
+      const colgante = typeof escenaGlb.getObjectByName === 'function' ? escenaGlb.getObjectByName('colgante_pivote') : null;
+      cabinaPivotesGLB = {
+        volante,
+        palanca,
+        colgante,
+        baseVolante: capturarBaseRotacionNodo(volante),
+        basePalanca: capturarBaseRotacionNodo(palanca),
+        baseColgante: capturarBaseRotacionNodo(colgante)
+      };
+      cabinaPrimeraPersonaGLBActivo = escenaGlb;
+      sincronizarVisibilidadCamara();
+      sincronizarTransformacion();
+      return {
+        ok: true,
+        usandoFallbackProcedural: false,
+        pivotes: {
+          volante: Boolean(volante),
+          palanca: Boolean(palanca),
+          colgante: Boolean(colgante)
+        }
+      };
+    } catch (error) {
+      sincronizarVisibilidadCamara();
+      return {
+        ok: false,
+        usandoFallbackProcedural: true,
+        motivo: error && error.message ? error.message : 'error-carga-glb-cabina'
+      };
+    }
+  }
+
+  function obtenerPivotesCabinaActivos() {
+    return cabinaPrimeraPersonaGLBActivo ? cabinaPivotesGLB : cabinaPivotesFallback;
+  }
+
+  function obtenerEstadoCabinaPrimeraPersona() {
+    const pivotes = obtenerPivotesCabinaActivos();
+    return {
+      activa: MODOS_CAMARA[estado.modoCamaraIndice] === 'cabina',
+      visible: cabinaPrimeraPersonaGrupo.visible,
+      usandoGLB: Boolean(cabinaPrimeraPersonaGLBActivo),
+      usandoFallback: !cabinaPrimeraPersonaGLBActivo,
+      tieneVolantePivote: Boolean(pivotes.volante),
+      tienePalancaPivote: Boolean(pivotes.palanca),
+      tieneColgantePivote: Boolean(pivotes.colgante),
+      volanteRotZ: pivotes.volante ? Number(pivotes.volante.rotation.z.toFixed(4)) : 0,
+      palancaRotX: pivotes.palanca ? Number(pivotes.palanca.rotation.x.toFixed(4)) : 0,
+      palancaRotZ: pivotes.palanca ? Number(pivotes.palanca.rotation.z.toFixed(4)) : 0,
+      colganteRotX: pivotes.colgante ? Number(pivotes.colgante.rotation.x.toFixed(4)) : 0,
+      colganteRotZ: pivotes.colgante ? Number(pivotes.colgante.rotation.z.toFixed(4)) : 0,
+      camPitch: Number(cabinaEstado.camPitch.toFixed(4)),
+      camRoll: Number(cabinaEstado.camRoll.toFixed(4)),
+      tipoEfectoParabrisas: cabinaEstado.tipoEfectoParabrisas,
+      intensidadEfectoParabrisas: cabinaEstado.intensidadEfectoParabrisas,
+      particulasParabrisasActivas: cabinaEstado.particulasParabrisasActivas
+    };
   }
 
   async function cargarModeloVehiculoGLB(vehiculoId = estado.vehiculoId, opcionesGltf = {}) {
@@ -1611,9 +2009,7 @@ export function crearVehiculo(scene, opciones = {}) {
 
       modeloVehiculoGLBActivo = escenaGlb;
       vehiculoGLBIdActual = cfg.id;
-      modeloVehiculoGrupo.visible = false;
-      ruedasProceduralesGrupo.visible = false;
-      conductorGrupo.visible = false;
+      sincronizarVisibilidadCamara();
 
       aplicarPinturaAModeloGLB(estado.pinturaId);
       reconstruirCajasTolva(estado.tipoCarga);
@@ -1664,6 +2060,8 @@ export function crearVehiculo(scene, opciones = {}) {
       pivotSockets.actualizarLimites(`carga_${i}`, perfilRig.limitesCarga);
     }
     pivotSockets.sincronizar();
+    cabinaPrimeraPersonaGrupo.position.set(0, ALTURA_CABINA_POR_VEHICULO[cfg.id] || 1.72, -0.25);
+    sincronizarVisibilidadCamara();
     if (cargarGLBAutomatico) {
       promesaVehiculoGLB = cargarModeloVehiculoGLB(cfg.id);
     }
@@ -1774,7 +2172,12 @@ export function crearVehiculo(scene, opciones = {}) {
   }
 
   construirSombrero3D(typeof opciones.sombreroInicial === 'string' ? opciones.sombreroInicial : 'gorra-clasica');
+  construirCabinaPrimeraPersonaFallback();
+  construirEfectoParabrisasCabina();
   construirModeloVehiculo(typeof opciones.vehiculoInicial === 'string' ? opciones.vehiculoInicial : 'la-chatita');
+  if (cargarGLBAutomatico && esquemaTeclado !== ESQUEMAS_TECLADO.NINGUNO) {
+    promesaCabinaPrimeraPersonaGLB = cargarModeloCabinaPrimeraPersonaGLB();
+  }
   if (typeof opciones.pinturaInicial === 'string') {
     const palIni = PALETAS_PINTURA_VEHICULO[opciones.pinturaInicial];
     if (palIni) {
@@ -1901,15 +2304,26 @@ export function crearVehiculo(scene, opciones = {}) {
   }
 
   function cambiarModoCamara(modo) {
+    const modoAnterior = MODOS_CAMARA[estado.modoCamaraIndice];
     if (typeof modo === 'string') {
       const idx = MODOS_CAMARA.indexOf(modo);
       if (idx >= 0) {
         estado.modoCamaraIndice = idx;
-        return MODOS_CAMARA[estado.modoCamaraIndice];
+      } else {
+        estado.modoCamaraIndice = (estado.modoCamaraIndice + 1) % MODOS_CAMARA.length;
       }
+    } else {
+      estado.modoCamaraIndice = (estado.modoCamaraIndice + 1) % MODOS_CAMARA.length;
     }
-    estado.modoCamaraIndice = (estado.modoCamaraIndice + 1) % MODOS_CAMARA.length;
-    return MODOS_CAMARA[estado.modoCamaraIndice];
+    const modoNuevo = MODOS_CAMARA[estado.modoCamaraIndice];
+    if (modoAnterior === 'cabina' || modoNuevo === 'cabina') {
+      camaraInicializada = false;
+    }
+    if (modoNuevo === 'cabina' && !cabinaPrimeraPersonaGLBActivo && !promesaCabinaPrimeraPersonaGLB && cargarGLBAutomatico) {
+      promesaCabinaPrimeraPersonaGLB = cargarModeloCabinaPrimeraPersonaGLB();
+    }
+    sincronizarVisibilidadCamara();
+    return modoNuevo;
   }
 
   function expulsarCajaVisual(direccion) {
@@ -2293,18 +2707,26 @@ export function crearVehiculo(scene, opciones = {}) {
     return estado.sacudidaExterna;
   }
 
-  function aplicarEfectosEventoExterno(efectos = null) {
+  function aplicarEfectosEventoExterno(efectos = null, tipoEvento = null) {
     if (!efectos || typeof efectos !== 'object') {
       estado.fuerzaLateralEvento = 0;
       estado.factorFriccionEvento = 1;
       estado.factorVelocidadEvento = 1;
+      estado.tipoEventoExterno = null;
       return;
     }
+    estado.tipoEventoExterno = tipoEvento || efectos.type || estado.tipoEventoExterno;
     estado.fuerzaLateralEvento = Number.isFinite(efectos.lateralForce) ? efectos.lateralForce : 0;
-    estado.factorFriccionEvento = Number.isFinite(efectos.frictionMultiplier) ? limitar(efectos.frictionMultiplier, 0.3, 1.2) : 1;
+    estado.factorFriccionEvento = Number.isFinite(efectos.frictionMultiplier) ? limitar(efectos.frictionMultiplier, 0.35, 1.2) : 1;
     estado.factorVelocidadEvento = Number.isFinite(efectos.speedCapFactor) ? limitar(efectos.speedCapFactor, 0.25, 1.2) : 1;
     if (Number.isFinite(efectos.cameraShake) && efectos.cameraShake > 0) {
-      aplicarSacudidaSismica(efectos.cameraShake);
+      const sacudidaObjetivo =
+        estado.tipoEventoExterno === 'sismo'
+          ? Math.max(efectos.cameraShake * 2.2, 0.32)
+          : efectos.cameraShake;
+      aplicarSacudidaSismica(sacudidaObjetivo);
+      estado.heaveVel += (Math.sin(estado.reboteFase * 3.1) * 0.65) * sacudidaObjetivo;
+      estado.rollVel += (Math.cos(estado.reboteFase * 2.7) * 0.55) * sacudidaObjetivo;
     }
   }
 
@@ -2394,7 +2816,8 @@ export function crearVehiculo(scene, opciones = {}) {
     carroceriaGrupo.rotation.x = estado.pitchSuspension + oscilacionImpacto * 0.14;
     carroceriaGrupo.rotation.z = estado.rollSuspension + oscilacionImpacto * 0.22;
 
-    if (estado.invulnerableTiempo > 0) {
+    const enModoCabina = MODOS_CAMARA[estado.modoCamaraIndice] === 'cabina';
+    if (estado.invulnerableTiempo > 0 && !enModoCabina) {
       carroceriaGrupo.visible = Math.floor(estado.invulnerableTiempo * 14) % 2 === 0;
     } else {
       carroceriaGrupo.visible = true;
@@ -2415,6 +2838,32 @@ export function crearVehiculo(scene, opciones = {}) {
     }
 
     volanteGrupo.rotation.y = estado.anguloDireccion * 2.1;
+    const rotVolanteCabina = estado.anguloDireccion * 3.4;
+    cabinaEstado.anguloVolanteRad = rotVolanteCabina;
+    const microVibraCabina = Math.sin(estado.reboteFase * 1.9) * (0.006 + Math.min(1, Math.abs(estado.velocidad) / 18) * 0.01);
+    for (const conjuntoPivotes of [cabinaPivotesFallback, cabinaPivotesGLB]) {
+      if (conjuntoPivotes.volante && conjuntoPivotes.baseVolante) {
+        conjuntoPivotes.volante.rotation.set(
+          conjuntoPivotes.baseVolante.x,
+          conjuntoPivotes.baseVolante.y,
+          conjuntoPivotes.baseVolante.z + rotVolanteCabina
+        );
+      }
+      if (conjuntoPivotes.palanca && conjuntoPivotes.basePalanca) {
+        conjuntoPivotes.palanca.rotation.set(
+          conjuntoPivotes.basePalanca.x + cabinaEstado.palancaAngX + microVibraCabina * 0.6,
+          conjuntoPivotes.basePalanca.y,
+          conjuntoPivotes.basePalanca.z + cabinaEstado.palancaAngZ + microVibraCabina * 0.4
+        );
+      }
+      if (conjuntoPivotes.colgante && conjuntoPivotes.baseColgante) {
+        conjuntoPivotes.colgante.rotation.set(
+          conjuntoPivotes.baseColgante.x + cabinaEstado.colganteAngX + microVibraCabina,
+          conjuntoPivotes.baseColgante.y,
+          conjuntoPivotes.baseColgante.z + cabinaEstado.colganteAngZ + microVibraCabina * 0.8
+        );
+      }
+    }
     if (rigControladorActivo) {
       rigControladorActivo.actualizarConduccion(ultimoPasoRig, {
         anguloDireccion: estado.anguloDireccion,
@@ -2567,34 +3016,42 @@ export function crearVehiculo(scene, opciones = {}) {
       estado.enSuelo &&
       (estado.derrapando ||
         estado.turboActivo ||
+        estado.enHuaico ||
+        estado.enAquaplaning ||
+        estado.sacudidaExterna > 0.22 ||
         (acelerando && Math.abs(estado.velocidad) > 2.2) ||
         (infoTerreno && !infoTerreno.enCarretera && Math.abs(estado.velocidad) > 3.5));
 
     if (necesitaPolvo) {
       tiempoPolvo += dt;
-      const intervaloPolvo = estado.derrapando || estado.turboActivo ? 0.035 : 0.085;
+      const intervaloPolvo =
+        estado.derrapando || estado.turboActivo || estado.enHuaico || estado.enAquaplaning ? 0.035 : 0.085;
       if (tiempoPolvo >= intervaloPolvo) {
         tiempoPolvo = 0;
         const colorPolvo =
-          infoTerreno && infoTerreno.enHielo
-            ? 0xe0f2fe
-            : infoTerreno && !infoTerreno.enCarretera
-              ? 0xc2956e
-              : 0xd6cfc2;
+          estado.enHuaico
+            ? 0x5c3a21
+            : estado.enAquaplaning
+              ? 0xbae6fd
+              : infoTerreno && infoTerreno.enHielo
+                ? 0xe0f2fe
+                : infoTerreno && !infoTerreno.enCarretera
+                  ? 0xc2956e
+                  : 0xd6cfc2;
         for (const xRueda of [-0.96, 0.96]) {
           const posRueda = localAMundo(xRueda, 0.12, 1.24);
           emitirParticula({
             x: posRueda.x + (Math.random() - 0.5) * 0.18,
             y: posRueda.y,
             z: posRueda.z + (Math.random() - 0.5) * 0.18,
-            vx: (Math.random() - 0.5) * 1.4,
-            vy: 0.9 + Math.random() * 0.9,
+            vx: (Math.random() - 0.5) * 1.4 + (estado.enHuaico ? Math.sign(estado.fuerzaLateralEvento || 1) * 1.8 : 0),
+            vy: (estado.enAquaplaning ? 1.65 : 0.9) + Math.random() * 0.9,
             vz: (Math.random() - 0.5) * 1.4,
             vida: 0.48 + Math.random() * 0.22,
-            escalaInicial: estado.derrapando ? 0.55 : 0.38,
-            escalaFinal: estado.derrapando ? 1.55 : 1.15,
+            escalaInicial: estado.derrapando || estado.enHuaico ? 0.55 : 0.38,
+            escalaFinal: estado.derrapando || estado.sacudidaExterna > 0.22 ? 1.65 : 1.15,
             color: colorPolvo,
-            opacidad: estado.derrapando ? 0.72 : 0.52
+            opacidad: estado.derrapando || estado.enHuaico || estado.enAquaplaning ? 0.78 : 0.52
           });
         }
       }
@@ -2788,14 +3245,23 @@ export function crearVehiculo(scene, opciones = {}) {
       aplicarEfectosEventoExterno(infoTerreno.efectosEvento);
     }
     const perksChicha = tuneoChicha.getActivePerks();
+    estado.enHuaico = Boolean(infoTerreno && infoTerreno.enHuaico);
+    estado.enAquaplaning = Boolean(
+      infoTerreno && (infoTerreno.enAquaplaning || infoTerreno.enCharco) && Math.abs(estado.velocidad) > 4.5
+    );
     let friccionBase = infoTerreno && typeof infoTerreno.friccion === 'number' ? limitar(infoTerreno.friccion, 0.25, 1.2) : 1.0;
     const nivelNeumaticos = estado.mejoras['neumaticos-todo-clima'] || 0;
-    if (infoTerreno && infoTerreno.enHielo) {
+    if (estado.enHuaico) {
+      friccionBase = 0.35;
+    } else if (infoTerreno && infoTerreno.enHielo) {
       friccionBase = limitar(friccionBase * (specVehiculo.agarreHielo + nivelNeumaticos * 0.24), 0.35, 1.15);
     } else if (infoTerreno && (infoTerreno.enLluvia || infoTerreno.enBarro || !infoTerreno.enCarretera)) {
       friccionBase = limitar(friccionBase * (specVehiculo.agarreLluvia + nivelNeumaticos * 0.18 + perksChicha.mudGripBonus * 0.45), 0.4, 1.25);
     }
-    const friccion = limitar(friccionBase * estado.factorFriccionEvento, 0.25, 1.25);
+    const friccion = estado.enHuaico
+      ? 0.35
+      : limitar(friccionBase * estado.factorFriccionEvento, 0.25, 1.25);
+    estado.friccionEfectiva = Number(friccion.toFixed(3));
 
     const nivelNitro = estado.mejoras['tanque-nitro'] || 0;
     const tasaConsumoNitro = 0.42 * limitar(1 - nivelNitro * 0.2, 0.4, 1);
@@ -2945,12 +3411,23 @@ export function crearVehiculo(scene, opciones = {}) {
 
     const factorGiro = Math.min(1, Math.abs(estado.velocidad) / 2.0);
     const bonusDerrape = entrada.frenoMano && Math.abs(estado.velocidad) > 4 ? 1.28 : 1.0;
-    const factorGiroSuperficie = 0.62 + friccion * 0.38;
+    const factorGiroSuperficie = (0.62 + friccion * 0.38) * (estado.enAquaplaning ? 0.62 : 1.0);
     const velocidadAngular =
       Math.abs(estado.velocidad) > 0.1
         ? entrada.girar * specVehiculo.giro * bonusDerrape * factorGiroSuperficie * factorGiro * Math.sign(estado.velocidad)
         : 0;
     estado.yaw += velocidadAngular * paso;
+
+    if (estado.enAquaplaning) {
+      estado.velocidad *= Math.exp(-0.55 * paso);
+    }
+
+    const empujeHuaicoZona =
+      infoTerreno && typeof infoTerreno.empujeLateralHuaico === 'number' ? infoTerreno.empujeLateralHuaico : 0;
+    const empujeAquaplaning = estado.enAquaplaning
+      ? Math.sin(estado.reboteFase * 1.9 + estado.z * 0.35) * 1.85
+      : 0;
+    const fuerzaLateralTotal = estado.fuerzaLateralEvento + empujeHuaicoZona + empujeAquaplaning;
 
     const resDerrape = calcularDerrapeSlipAngle({
       dt: paso,
@@ -2963,7 +3440,7 @@ export function crearVehiculo(scene, opciones = {}) {
       inerciaLateral: specVehiculo.inerciaLateral,
       vientoLateral: infoTerreno && typeof infoTerreno.vientoLateral === 'number' ? infoTerreno.vientoLateral : 0,
       resistenciaViento: Math.max(0.8, specVehiculo.resistenciaPeso || 1),
-      fuerzaLateralExterna: estado.fuerzaLateralEvento
+      fuerzaLateralExterna: fuerzaLateralTotal
     });
     estado.velocidadLateral = resDerrape.velocidadLateral;
     estado.slipAngleRad = resDerrape.slipAngleRad;
@@ -3091,7 +3568,8 @@ export function crearVehiculo(scene, opciones = {}) {
         : infoTerreno && infoTerreno.enPuente
           ? 0.028
           : 0.012;
-    const sacudidaTerreno = Math.min(1, Math.abs(estado.velocidad) / 14) * bacheSuperficie * 12;
+    const sacudidaTerreno =
+      Math.min(1, Math.abs(estado.velocidad) / 14) * bacheSuperficie * 12 + estado.sacudidaExterna * 1.4;
 
     const hundimientoPeso =
       estado.tipoCarga === 'ultra-pesada' && estado.cajasVisibles > 0
@@ -3120,6 +3598,35 @@ export function crearVehiculo(scene, opciones = {}) {
 
     estado.heaveVel += ((heaveObjetivo - estado.heaveSuspension) * 95 - estado.heaveVel * 11.5) * paso;
     estado.heaveSuspension = limitar(estado.heaveSuspension + estado.heaveVel * paso, -0.22, 0.24);
+
+    const objColganteZ = limitar(
+      aceleracionLateral * 0.048 +
+        estado.anguloDireccion * Math.min(1, Math.abs(estado.velocidad) / 10) * 0.34 -
+        estado.rollSuspension * 0.85,
+      -0.64,
+      0.64
+    );
+    const objColganteX = limitar(
+      -aceleracionLongitudinal * 0.024 +
+        (estado.frenando || estado.frenoMano ? 0.24 : 0) -
+        (estado.turboActivo ? 0.16 : 0) -
+        estado.pitchSuspension * 0.78,
+      -0.58,
+      0.62
+    );
+    cabinaEstado.colganteVelZ += ((objColganteZ - cabinaEstado.colganteAngZ) * 42 - cabinaEstado.colganteVelZ * 5.2) * paso;
+    cabinaEstado.colganteAngZ = limitar(cabinaEstado.colganteAngZ + cabinaEstado.colganteVelZ * paso, -0.74, 0.74);
+    cabinaEstado.colganteVelX += ((objColganteX - cabinaEstado.colganteAngX) * 46 - cabinaEstado.colganteVelX * 5.6) * paso;
+    cabinaEstado.colganteAngX = limitar(cabinaEstado.colganteAngX + cabinaEstado.colganteVelX * paso, -0.68, 0.7);
+
+    const enReversa = estado.velocidad < -0.35;
+    const marchaIdx = enReversa ? 0 : limitar(estado.marchaActual || 1, 1, 6);
+    const palancaObjX = enReversa ? 0.18 : marchaIdx % 2 === 1 ? -0.15 : 0.15;
+    const palancaObjZ = enReversa ? 0.15 : ((Math.ceil(marchaIdx / 2) - 2) * 0.11);
+    const suavizadoPalanca = 1 - Math.exp(-12 * paso);
+    cabinaEstado.palancaAngX += (palancaObjX - cabinaEstado.palancaAngX) * suavizadoPalanca;
+    cabinaEstado.palancaAngZ += (palancaObjZ - cabinaEstado.palancaAngZ) * suavizadoPalanca;
+    actualizarEfectoParabrisasCabina(paso, infoTerreno);
 
     if (estado.tipoCarga === 'explosivo' && estado.cajasVisibles > 0 && typeof estado.tiempoExplosivo === 'number') {
       estado.tiempoExplosivo = Math.max(0, estado.tiempoExplosivo - paso);
@@ -3181,6 +3688,85 @@ export function crearVehiculo(scene, opciones = {}) {
     nitroCamaraFactor += (objetivoNitro - nitroCamaraFactor) * suavizadoNitro;
     slowMoCamaraFactor += (objetivoSlowMo - slowMoCamaraFactor) * (1 - Math.exp(-8.5 * paso));
 
+    if (modo === 'cabina') {
+      const suavizadoSuspCabina = 1 - Math.exp(-9.5 * paso);
+      const alturaCabina = ALTURA_CABINA_POR_VEHICULO[estado.vehiculoId] || 1.72;
+      cabinaEstado.camPitch += (estado.pitchSuspension * 0.72 - cabinaEstado.camPitch) * suavizadoSuspCabina;
+      cabinaEstado.camRoll += (estado.rollSuspension * 0.78 - cabinaEstado.camRoll) * suavizadoSuspCabina;
+      cabinaEstado.camHeave += (estado.heaveSuspension * 0.75 - cabinaEstado.camHeave) * suavizadoSuspCabina;
+      const swayXObj = limitar(-estado.velocidadLateral * 0.008 - estado.rollSuspension * 0.12, -0.06, 0.06);
+      const lagZObj = limitar((estado.frenando || estado.frenoMano ? -0.032 : estado.turboActivo ? 0.036 : 0), -0.04, 0.045);
+      cabinaEstado.camSwayX += (swayXObj - cabinaEstado.camSwayX) * suavizadoSuspCabina;
+      cabinaEstado.camLagZ += (lagZObj - cabinaEstado.camLagZ) * suavizadoSuspCabina;
+
+      const reboteCabina = Math.sin(estado.reboteFase) * Math.min(1, Math.abs(estado.velocidad) / 14) * 0.018;
+      const ox = -0.18 + cabinaEstado.camSwayX;
+      const oy = alturaCabina + 0.04 + cabinaEstado.camHeave * 0.6 + reboteCabina;
+      const oz = -0.18 + cabinaEstado.camLagZ;
+      const cosR = Math.cos(cabinaEstado.camRoll * 0.45);
+      const sinR = Math.sin(cabinaEstado.camRoll * 0.45);
+      const cosP = Math.cos(cabinaEstado.camPitch * 0.45);
+      const sinP = Math.sin(cabinaEstado.camPitch * 0.45);
+      const rx1 = ox * cosR - oy * sinR;
+      const ry1 = ox * sinR + oy * cosR;
+      const ry2 = ry1 * cosP - oz * sinP;
+      const rz2 = ry1 * sinP + oz * cosP;
+
+      const mundoX = estado.x + rx1 * cosY + rz2 * sinY;
+      const mundoY = estado.y + ry2;
+      const mundoZ = estado.z - rx1 * sinY + rz2 * cosY;
+      camera.position.set(mundoX, mundoY, mundoZ);
+      camaraInicializada = true;
+
+      const temblorCabina = estado.sacudidaImpacto * 0.12 + estado.sacudidaExterna * 0.18 + nitroCamaraFactor * 0.016;
+      if (temblorCabina > 0.001) {
+        vectorTmp.set(
+          Math.sin(estado.reboteFase * 7.3) * temblorCabina,
+          Math.cos(estado.reboteFase * 9.1) * temblorCabina * 0.72,
+          Math.sin(estado.reboteFase * 5.7) * temblorCabina * 0.48
+        );
+        camera.position.add(vectorTmp);
+      }
+
+      const fovCabinaObj = 70 + proporcionVel * 4 + nitroCamaraFactor * 6 - slowMoCamaraFactor * 5;
+      if (typeof camera.fov === 'number' && typeof camera.updateProjectionMatrix === 'function') {
+        const nuevoFovCabina = camera.fov + (fovCabinaObj - camera.fov) * (1 - Math.exp(-6.5 * paso));
+        if (Math.abs(nuevoFovCabina - camera.fov) > 0.02) {
+          camera.fov = nuevoFovCabina;
+          camera.updateProjectionMatrix();
+        }
+      }
+
+      const rollCabinaFinal = limitar(
+        cabinaEstado.camRoll * 0.78 -
+          anticipacionCurva * 0.028 +
+          Math.sin(estado.reboteFase * 6.4) * estado.sacudidaExterna * 0.045,
+        -0.24,
+        0.24
+      );
+      inclinacionCamara += (rollCabinaFinal - inclinacionCamara) * (1 - Math.exp(-9.5 * paso));
+      if (camera.up && typeof camera.up.set === 'function') {
+        camera.up.set(
+          -Math.sin(inclinacionCamara) * cosY,
+          Math.cos(inclinacionCamara),
+          Math.sin(inclinacionCamara) * sinY
+        );
+      }
+
+      const distMiraCabina = 24;
+      const mirarLateralCabina = -anticipacionCurva * 2.9;
+      const mirarYCabina = mundoY - 1.05 + Math.sin(cabinaEstado.camPitch) * 14.5;
+      miraCamara.set(
+        mundoX - sinY * distMiraCabina + cosY * mirarLateralCabina,
+        mirarYCabina,
+        mundoZ - cosY * distMiraCabina - sinY * mirarLateralCabina
+      );
+      if (typeof camera.lookAt === 'function') {
+        camera.lookAt(miraCamara.x, miraCamara.y, miraCamara.z);
+      }
+      return;
+    }
+
     let distancia = 10.6 + proporcionVel * 1.45 + nitroCamaraFactor * 1.35 - slowMoCamaraFactor * 1.1;
     let altura = 5.85 + proporcionVel * 0.35 - nitroCamaraFactor * 0.52 - slowMoCamaraFactor * 0.45;
     let desplazamientoLateral = -anticipacionCurva * 1.95;
@@ -3221,12 +3807,12 @@ export function crearVehiculo(scene, opciones = {}) {
       camera.position.lerp(objetivoCamara, suavizado);
     }
 
-    const temblor = estado.sacudidaImpacto * 0.34 + estado.sacudidaExterna * 0.42 + nitroCamaraFactor * 0.04;
+    const temblor = estado.sacudidaImpacto * 0.34 + estado.sacudidaExterna * 0.58 + nitroCamaraFactor * 0.04;
     if (temblor > 0.002) {
       vectorTmp.set(
         Math.sin(estado.reboteFase * 7.3) * temblor,
-        Math.cos(estado.reboteFase * 9.1) * temblor * 0.7,
-        Math.sin(estado.reboteFase * 5.7) * temblor * 0.5
+        Math.cos(estado.reboteFase * 9.1) * temblor * 0.78,
+        Math.sin(estado.reboteFase * 5.7) * temblor * 0.56
       );
       camera.position.add(vectorTmp);
     }
@@ -3242,9 +3828,10 @@ export function crearVehiculo(scene, opciones = {}) {
     const objetivoInclinacion = limitar(
       -anticipacionCurva * (0.048 + nitroCamaraFactor * 0.052) -
         estado.rollSuspension * 0.09 +
-        Math.sin(estado.reboteFase * 2.2) * nitroCamaraFactor * 0.012,
-      -0.11,
-      0.11
+        Math.sin(estado.reboteFase * 2.2) * nitroCamaraFactor * 0.012 +
+        Math.sin(estado.reboteFase * 6.4) * estado.sacudidaExterna * 0.055,
+      -0.14,
+      0.14
     );
     inclinacionCamara += (objetivoInclinacion - inclinacionCamara) * (1 - Math.exp(-7.2 * paso));
     if (camera.up && typeof camera.up.set === 'function') {
@@ -3424,6 +4011,10 @@ export function crearVehiculo(scene, opciones = {}) {
     estado.fuerzaLateralEvento = 0;
     estado.factorFriccionEvento = 1;
     estado.factorVelocidadEvento = 1;
+    estado.tipoEventoExterno = null;
+    estado.enHuaico = false;
+    estado.enAquaplaning = false;
+    estado.friccionEfectiva = 1;
     estadoFrenos = sistemaFrenos.createState({ classId: estado.vehiculoId, engineBrakeStage: ETAPAS_FRENO_MOTOR.OFF });
     estadoSoroche = sistemaSoroche.createState({ nitroInstalled: true, nitroTank: 100 });
     estado.temperaturaFrenosC = estadoFrenos.temperatureC;
@@ -3439,6 +4030,25 @@ export function crearVehiculo(scene, opciones = {}) {
     nitroCamaraFactor = 0;
     inclinacionCamara = 0;
     slowMoCamaraFactor = 0;
+    cabinaEstado.anguloVolanteRad = 0;
+    cabinaEstado.palancaAngX = 0;
+    cabinaEstado.palancaAngZ = 0;
+    cabinaEstado.colganteAngX = 0;
+    cabinaEstado.colganteVelX = 0;
+    cabinaEstado.colganteAngZ = 0;
+    cabinaEstado.colganteVelZ = 0;
+    cabinaEstado.camPitch = 0;
+    cabinaEstado.camRoll = 0;
+    cabinaEstado.camHeave = 0;
+    cabinaEstado.camSwayX = 0;
+    cabinaEstado.camLagZ = 0;
+    cabinaEstado.tipoEfectoParabrisas = 'ninguno';
+    cabinaEstado.intensidadEfectoParabrisas = 0;
+    cabinaEstado.particulasParabrisasActivas = 0;
+    for (const p of cabinaParticulasParabrisas) {
+      p.mesh.visible = false;
+    }
+    sincronizarVisibilidadCamara();
     puntoSeguro = { ...origen };
     teclas.clear();
     codigosTeclas.clear();
@@ -3517,6 +4127,11 @@ export function crearVehiculo(scene, opciones = {}) {
       sorocheActivo: estado.sorocheActivo,
       factorPotenciaAltitud: Number(estado.factorPotenciaAltitud.toFixed(3)),
       bandaAltitud: estado.bandaAltitud,
+      sacudidaExterna: Number(estado.sacudidaExterna.toFixed(3)),
+      tipoEventoExterno: estado.tipoEventoExterno,
+      enHuaico: estado.enHuaico,
+      enAquaplaning: estado.enAquaplaning,
+      friccionEfectiva: estado.friccionEfectiva,
       fraseChicha: tuneoChicha.state.phrase,
       santitoId: tuneoChicha.state.santitoId,
       tuneoChicha: tuneoChicha.getSnapshot(),
@@ -3525,6 +4140,8 @@ export function crearVehiculo(scene, opciones = {}) {
       turboPorcentaje: Math.round(estado.turboEnergia * 100),
       bocinaActiva: estado.bocinaTiempo > 0,
       modoCamara: MODOS_CAMARA[estado.modoCamaraIndice],
+      enCabina: MODOS_CAMARA[estado.modoCamaraIndice] === 'cabina',
+      cabinaPrimeraPersona: obtenerEstadoCabinaPrimeraPersona(),
       pitchSuspension: estado.pitchSuspension,
       rollSuspension: estado.rollSuspension,
       anguloDireccion: estado.anguloDireccion,
@@ -3644,7 +4261,9 @@ export function crearVehiculo(scene, opciones = {}) {
 
   function destruir() {
     tokenModeloVehiculoGLB += 1;
+    tokenCabinaPrimeraPersonaGLB += 1;
     desactivarModeloVehiculoGLB();
+    desactivarCabinaPrimeraPersonaGLB();
     if (typeof window !== 'undefined') {
       window.removeEventListener('keydown', alPresionar);
       window.removeEventListener('keyup', alSoltar);
@@ -3719,7 +4338,10 @@ export function crearVehiculo(scene, opciones = {}) {
     obtenerPivotSockets: () => pivotSockets,
     cargarModeloRepartidorGLTF,
     cargarModeloVehiculoGLB,
+    cargarModeloCabinaPrimeraPersonaGLB,
     esperarModeloVehiculoGLB: () => promesaVehiculoGLB || Promise.resolve(null),
+    esperarCabinaPrimeraPersonaGLB: () => promesaCabinaPrimeraPersonaGLB || Promise.resolve(null),
+    obtenerEstadoCabinaPrimeraPersona,
     esperarSombreroCabinaGLB: () => promesaSombreroCabinaGLB || Promise.resolve(null),
     obtenerEstadoModeloVehiculoGLB: () => ({
       activo: Boolean(modeloVehiculoGLBActivo),

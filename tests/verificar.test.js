@@ -2751,3 +2751,351 @@ test('bloque 8: integracion de los 14 modelos GLB Lote 3 con GoldSrc, sockets, r
     );
   }
 });
+
+test('bloque 11: eventos 3D reales (sismo 2s alerta, huaico 0.35 + empuje, paro + desvio), climas reales y sincronizacion 100% Walkie/HUD', async () => {
+  const THREE = await import('three');
+  const escMod = await import('../src/escenario.js');
+  const vehMod = await import('../src/vehiculo.js');
+  const { TIPOS_EVENTO_ANDINO } = await import('../src/quimica_eventos.js');
+  const { configurarPartida } = await import('../src/partida.js');
+
+  const storage = crearStorageMemoria();
+  reiniciarProgresoCarrera(storage);
+  reiniciarPartida('valle-del-condor', { enMenu: false });
+
+  const escenaB11 = new THREE.Scene();
+  const esc = escMod.crearEscenario(escenaB11, 'valle-del-condor');
+  const veh = vehMod.crearVehiculo(escenaB11, {
+    registrarComoPrincipal: false,
+    estaEnPuente: esc.estaEnPuente,
+    obtenerInfoTerreno: (x, z) => esc.obtenerInfoTerreno(x, z),
+    largoCarretera: esc.LARGO_CARRETERA
+  });
+  const ui = crearInterfaz({ storage });
+  configurarPartida({ escenario: esc, vehiculo: veh, interfaz: ui });
+
+  const resSismo = dispararEventoAndino(TIPOS_EVENTO_ANDINO.SISMO, {
+    intensity: 0.9,
+    durationSec: 12,
+    posicion: { x: 0, y: 0, z: -20 }
+  });
+  assert.equal(resSismo.ok, true);
+  esc.actualizar(0.5, 0.5, { x: 0, y: 0, z: -20 }, obtenerEstadoEventosAndinos());
+  const estSismoWarn = esc.obtenerEstadoEvento3D();
+  assert.equal(estSismoWarn.activo, true);
+  assert.equal(estSismoWarn.tipo, 'sismo');
+  assert.ok(estSismoWarn.rocasSismo.length >= 4);
+  assert.ok(estSismoWarn.polvoSismo >= 20);
+  assert.equal(estSismoWarn.rocasSismo[0].tiempoAdvertencia, 2.0);
+  assert.equal(estSismoWarn.rocasSismo[0].estado, 'advertencia');
+  assert.equal(estSismoWarn.rocasSismo[0].alertaVisible, true);
+
+  for (let i = 0; i < 20; i++) {
+    esc.actualizar(0.15, 0.5 + (i + 1) * 0.15, { x: 0, y: 0, z: -20 }, obtenerEstadoEventosAndinos());
+  }
+  const estSismoCaida = esc.obtenerEstadoEvento3D();
+  assert.ok(estSismoCaida.rocasSismo[0].estado === 'cayendo' || estSismoCaida.rocasSismo[0].estado === 'impactada');
+
+  const camMock = {
+    position: new THREE.Vector3(),
+    up: { set() {} },
+    fov: 60,
+    updateProjectionMatrix() {},
+    lookAt() {}
+  };
+  veh.aplicarEfectosEventoExterno(obtenerEstadoEventosAndinos().effects, 'sismo');
+  const estVehSismo = veh.actualizar(0.05, { acelerar: 0.4, girar: 0 });
+  assert.ok(estVehSismo.sacudidaExterna > 0.15);
+  veh.actualizarCamara(camMock, 0.05);
+  const posConSismo = camMock.position.clone();
+  veh.actualizarCamara(camMock, 0.05);
+  assert.notEqual(posConSismo.x, camMock.position.x);
+
+  ui.actualizar({
+    resumen: obtenerResumenPartida(),
+    vehiculo: estVehSismo,
+    eventosAndinos: obtenerEstadoEventosAndinos(),
+    clima: esc.obtenerEstadoClima(),
+    esPuestoAtendido
+  });
+  assert.equal(ui.obtenerEstadoUI().telemetriaAndina.eventoDinamico.tipo, 'sismo');
+  assert.equal(ui.obtenerEstadoWalkieTalkie().eventoTipo, 'sismo');
+  assert.equal(ui.transmitirWalkieTalkie('Alerta de huaico falso en quebrada', { silencioso: true }), false);
+  assert.equal(ui.obtenerEstadoWalkieTalkie().eventoTipo, 'sismo');
+
+  const resHuaico = dispararEventoAndino(TIPOS_EVENTO_ANDINO.HUAICO, {
+    intensity: 0.85,
+    durationSec: 14,
+    posicion: { x: 0, y: 0, z: -40 }
+  });
+  assert.equal(resHuaico.ok, true);
+  esc.actualizar(0.1, 4.0, { x: 0, y: 0, z: -40 }, obtenerEstadoEventosAndinos());
+  const estHuaico3D = esc.obtenerEstadoEvento3D();
+  assert.equal(estHuaico3D.tipo, 'huaico');
+  assert.ok(estHuaico3D.zonaHuaico);
+  const zH = estHuaico3D.zonaHuaico.zCentro;
+  const cxH = estHuaico3D.zonaHuaico.centroX;
+  const infoHuaico = esc.obtenerInfoTerreno(cxH, zH);
+  assert.equal(infoHuaico.enHuaico, true);
+  assert.equal(infoHuaico.friccion, 0.35);
+  assert.ok(Math.abs(infoHuaico.empujeLateralHuaico) > 2.5);
+
+  const estVehHuaico = veh.actualizar(0.1, { acelerar: 1, girar: 0 }, infoHuaico);
+  assert.equal(estVehHuaico.enHuaico, true);
+  assert.equal(estVehHuaico.friccionEfectiva, 0.35);
+  assert.ok(Math.abs(estVehHuaico.velocidadLateral) > 0.15);
+
+  ui.actualizar({
+    resumen: obtenerResumenPartida(),
+    vehiculo: estVehHuaico,
+    eventosAndinos: obtenerEstadoEventosAndinos(),
+    clima: esc.obtenerEstadoClima(),
+    esPuestoAtendido
+  });
+  assert.equal(ui.obtenerEstadoUI().telemetriaAndina.eventoDinamico.tipo, 'huaico');
+  assert.equal(ui.obtenerEstadoWalkieTalkie().eventoTipo, 'huaico');
+
+  const resParo = dispararEventoAndino(TIPOS_EVENTO_ANDINO.PARO_COMUNAL, {
+    intensity: 0.8,
+    durationSec: 15,
+    posicion: { x: 0, y: 0, z: -70 }
+  });
+  assert.equal(resParo.ok, true);
+  esc.actualizar(0.1, 4.5, { x: 0, y: 0, z: -70 }, obtenerEstadoEventosAndinos());
+  const estParo3D = esc.obtenerEstadoEvento3D();
+  assert.equal(estParo3D.tipo, 'paro_comunal');
+  assert.ok(estParo3D.zonaParo);
+  assert.ok(estParo3D.obstaculosEvento >= 3);
+  assert.ok(esc.obtenerObstaculos().some(o => o.tipo === 'barricada-paro'));
+  const xDesvio = estParo3D.zonaParo.centroX + estParo3D.zonaParo.ladoDesvio * estParo3D.zonaParo.desvioMax;
+  const infoDesvio = esc.obtenerInfoTerreno(xDesvio, estParo3D.zonaParo.zCentro);
+  assert.equal(infoDesvio.enDesvioParo, true);
+  assert.equal(infoDesvio.enCarretera, true);
+  assert.equal(esc.estaFueraDeLimites({ x: xDesvio, y: 0, z: estParo3D.zonaParo.zCentro }), false);
+
+  ui.actualizar({
+    resumen: obtenerResumenPartida(),
+    vehiculo: estVehHuaico,
+    eventosAndinos: obtenerEstadoEventosAndinos(),
+    clima: esc.obtenerEstadoClima(),
+    esPuestoAtendido
+  });
+  assert.equal(ui.obtenerEstadoUI().telemetriaAndina.eventoDinamico.tipo, 'paro_comunal');
+  assert.equal(ui.obtenerEstadoWalkieTalkie().eventoTipo, 'paro_comunal');
+
+  escenaB11.traverse((nodo) => {
+    if (!nodo || !nodo.material || !(nodo.isMesh || nodo.isSkinnedMesh)) return;
+    const lista = Array.isArray(nodo.material) ? nodo.material : [nodo.material];
+    for (const mat of lista) {
+      if (!mat || !mat.isMaterial) continue;
+      assert.equal(Boolean(mat.isMeshLambertMaterial || mat.isMeshBasicMaterial), true);
+    }
+  });
+
+  reiniciarPartida('puente-del-abismo', { enMenu: false });
+  ui.actualizar({
+    resumen: obtenerResumenPartida(),
+    vehiculo: veh.obtenerEstado(),
+    eventosAndinos: obtenerEstadoEventosAndinos(),
+    clima: esc.obtenerEstadoClima(),
+    esPuestoAtendido
+  });
+  assert.equal(ui.obtenerEstadoUI().telemetriaAndina.eventoDinamico.activo, false);
+  assert.equal(ui.obtenerEstadoWalkieTalkie().eventoTipo, 'ninguno');
+  assert.equal(ui.transmitirWalkieTalkie('Alerta de sismo falso', { silencioso: true }), false);
+
+  esc.cargarMapa('puente-del-abismo');
+  esc.actualizar(0.1, 1.5, { x: 0, y: 0, z: -340 });
+  const climaPuente = esc.obtenerEstadoClima();
+  assert.ok(climaPuente.rafagasPuenteActivas >= 14);
+  assert.equal(climaPuente.tipoNiebla, 'FogExp2');
+
+  const climaNeblina = esc.establecerClimaDinamico('neblina');
+  assert.equal(climaNeblina.clima, 'neblina');
+  assert.ok(climaNeblina.nieblaDensidad >= 0.012);
+  esc.establecerClimaDinamico(null);
+
+  esc.cargarMapa('ceja-de-selva');
+  esc.actualizar(0.1, 2.0, { x: 0, y: 0, z: -45 });
+  assert.ok(esc.obtenerEstadoClima().ondasCharcosActivas >= 4);
+  const infoCharco = esc.obtenerInfoTerreno(0, -45);
+  assert.equal(infoCharco.enAquaplaning, true);
+  assert.ok(infoCharco.friccion < 0.4);
+  for (let i = 0; i < 12; i++) {
+    veh.actualizar(0.08, { acelerar: 1, girar: 0 }, infoCharco);
+  }
+  const estVehAgua = veh.actualizar(0.08, { acelerar: 1, girar: 0.4 }, infoCharco);
+  assert.equal(estVehAgua.enAquaplaning, true);
+
+  configurarPartida({ escenario: null, vehiculo: null, interfaz: null });
+  ui.destruir();
+  veh.destruir();
+  esc.destruir();
+});
+
+test('bloque 12: modo primera persona cabina (GLB + fallback GoldSrc, volante, colgante, palanca, suspension y lluvia/polvo parabrisas)', async () => {
+  const THREE = await import('three');
+  const vehMod = await import('../src/vehiculo.js');
+  const { CatalogoAssetsRutaAndina, RUTAS_ASSETS_UI } = await import('../src/catalogo_assets.js');
+
+  assert.equal(vehMod.MODOS_CAMARA.includes('cabina'), true);
+  assert.equal(RUTAS_ASSETS_UI.modelos3D.cabinaPrimeraPersona, './assets/models/cabina_primera_persona.glb');
+  assert.equal(existsSync('assets/models/cabina_primera_persona.glb'), true);
+
+  const glbBuf = readFileSync('assets/models/cabina_primera_persona.glb');
+  const jsonLen = glbBuf.readUInt32LE(12);
+  const glbMeta = JSON.parse(glbBuf.subarray(20, 20 + jsonLen).toString('utf8'));
+  const nombresNodosGlb = (glbMeta.nodes || []).map(n => n.name);
+  assert.equal(nombresNodosGlb.includes('volante_pivote'), true);
+  assert.equal(nombresNodosGlb.includes('palanca_pivote'), true);
+  assert.equal(nombresNodosGlb.includes('colgante_pivote'), true);
+
+  const escenaFallback = new THREE.Scene();
+  const vehFallback = vehMod.crearVehiculo(escenaFallback, {
+    registrarComoPrincipal: false,
+    cargarGLBAutomatico: false
+  });
+
+  const nodoCabinaEnChasis = vehFallback.carroceriaGrupo.getObjectByName('cabina_primera_persona_grupo');
+  assert.ok(nodoCabinaEnChasis);
+  assert.equal(nodoCabinaEnChasis.visible, false);
+  assert.equal(vehFallback.obtenerEstado().modoCamara, 'dinamica');
+  assert.equal(vehFallback.obtenerEstado().enCabina, false);
+
+  assert.equal(vehFallback.cambiarModoCamara(), 'carga');
+  assert.equal(nodoCabinaEnChasis.visible, false);
+  assert.equal(vehFallback.cambiarModoCamara(), 'panoramica');
+  assert.equal(nodoCabinaEnChasis.visible, false);
+  assert.equal(vehFallback.cambiarModoCamara(), 'cabina');
+  assert.equal(nodoCabinaEnChasis.visible, true);
+  assert.equal(vehFallback.obtenerEstado().enCabina, true);
+  assert.equal(vehFallback.obtenerEstadoCabinaPrimeraPersona().usandoFallback, true);
+  assert.equal(vehFallback.obtenerEstadoCabinaPrimeraPersona().tieneVolantePivote, true);
+  assert.equal(vehFallback.obtenerEstadoCabinaPrimeraPersona().tienePalancaPivote, true);
+  assert.equal(vehFallback.obtenerEstadoCabinaPrimeraPersona().tieneColgantePivote, true);
+
+  nodoCabinaEnChasis.traverse((nodo) => {
+    if (!nodo || !nodo.material || !(nodo.isMesh || nodo.isSkinnedMesh)) return;
+    const mats = Array.isArray(nodo.material) ? nodo.material : [nodo.material];
+    for (const mat of mats) {
+      assert.equal(Boolean(mat.isMeshLambertMaterial || mat.isMeshBasicMaterial), true);
+      assert.equal(mat.flatShading, true);
+      assert.equal(mat.normalMap || null, null);
+      assert.equal(mat.roughnessMap || null, null);
+    }
+  });
+
+  const crearEscenaCabinaGLBMock = () => {
+    const raiz = new THREE.Group();
+    raiz.name = 'cabina_primera_persona';
+    const tablero = new THREE.Mesh(
+      new THREE.BoxGeometry(1.6, 0.4, 0.5),
+      new THREE.MeshStandardMaterial({ color: 0x334155 })
+    );
+    tablero.name = 'cabina_tablero';
+    const volante = new THREE.Group();
+    volante.name = 'volante_pivote';
+    volante.rotation.x = -0.35;
+    volante.add(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.02, 6, 12), new THREE.MeshStandardMaterial({ color: 0x111827 })));
+    const palanca = new THREE.Group();
+    palanca.name = 'palanca_pivote';
+    palanca.add(new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.25, 6), new THREE.MeshStandardMaterial({ color: 0x1f2937 })));
+    const colgante = new THREE.Group();
+    colgante.name = 'colgante_pivote';
+    colgante.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.03, 0), new THREE.MeshStandardMaterial({ color: 0xd9463e })));
+    raiz.add(tablero, volante, palanca, colgante);
+    return raiz;
+  };
+
+  const catalogoMock = new CatalogoAssetsRutaAndina({
+    THREE,
+    gltfLoader: {
+      load(ruta, onLoad, _onProg, onError) {
+        if (ruta.includes('cabina_primera_persona.glb')) {
+          onLoad({ scene: crearEscenaCabinaGLBMock(), animations: [] });
+        } else if (onError) {
+          onError(new Error('no-mock'));
+        }
+      }
+    }
+  });
+
+  const escenaGlb = new THREE.Scene();
+  const veh = vehMod.crearVehiculo(escenaGlb, {
+    registrarComoPrincipal: false,
+    catalogoAssets: catalogoMock,
+    cargarGLBAutomatico: false
+  });
+  const resCabina = await veh.cargarModeloCabinaPrimeraPersonaGLB();
+  assert.equal(resCabina.ok, true);
+  assert.equal(resCabina.usandoFallbackProcedural, false);
+  assert.deepEqual(resCabina.pivotes, { volante: true, palanca: true, colgante: true });
+  assert.equal(veh.obtenerEstadoCabinaPrimeraPersona().usandoGLB, true);
+  assert.equal(veh.obtenerEstadoCabinaPrimeraPersona().visible, false);
+
+  veh.cambiarModoCamara('cabina');
+  assert.equal(veh.obtenerEstadoCabinaPrimeraPersona().visible, true);
+
+  for (let i = 0; i < 18; i++) {
+    veh.actualizar(0.05, { acelerar: 1, girar: 1 }, { enCarretera: true, enLluvia: false, clima: 'soleado', friccion: 1 });
+  }
+  const estIzq = veh.obtenerEstadoCabinaPrimeraPersona();
+  assert.ok(estIzq.volanteRotZ > 0.6);
+  assert.ok(Math.abs(estIzq.colganteRotZ) > 0.05);
+
+  for (let i = 0; i < 16; i++) {
+    veh.actualizar(0.05, { acelerar: -1, girar: -1, frenoMano: true }, { enCarretera: true, enLluvia: true, clima: 'lluvia', friccion: 0.85, vientoLateral: 2.2 });
+  }
+  const estFrenoLluvia = veh.obtenerEstadoCabinaPrimeraPersona();
+  assert.ok(estFrenoLluvia.volanteRotZ < -0.5);
+  assert.ok(Math.abs(estFrenoLluvia.colganteRotX) > 0.05);
+  assert.equal(estFrenoLluvia.tipoEfectoParabrisas, 'lluvia');
+  assert.ok(estFrenoLluvia.particulasParabrisasActivas >= 10);
+
+  for (let i = 0; i < 8; i++) {
+    veh.actualizar(0.05, { acelerar: 1, girar: 0 }, { enCarretera: false, enLluvia: false, clima: 'dorado', friccion: 0.74 });
+  }
+  const estPolvo = veh.obtenerEstadoCabinaPrimeraPersona();
+  assert.equal(estPolvo.tipoEfectoParabrisas, 'polvo');
+  assert.ok(estPolvo.particulasParabrisasActivas >= 8);
+
+  const upRegistrado = { x: 0, y: 1, z: 0 };
+  const miraRegistrada = { x: 0, y: 0, z: 0 };
+  const camMock = {
+    position: new THREE.Vector3(),
+    up: {
+      set(x, y, z) {
+        upRegistrado.x = x;
+        upRegistrado.y = y;
+        upRegistrado.z = z;
+      }
+    },
+    fov: 60,
+    updateProjectionMatrix() {},
+    lookAt(x, y, z) {
+      miraRegistrada.x = x;
+      miraRegistrada.y = y;
+      miraRegistrada.z = z;
+    }
+  };
+  veh.aplicarSacudidaImpacto(0.6);
+  veh.actualizar(0.05, { acelerar: 1, girar: 1 }, { enCarretera: true, enLluvia: false, clima: 'soleado', friccion: 1 });
+  veh.actualizarCamara(camMock, 0.05);
+  const posCabina = camMock.position.clone();
+  const posVeh = veh.obtenerPosicion();
+  assert.ok(Math.hypot(posCabina.x - posVeh.x, posCabina.z - posVeh.z) < 1.2);
+  assert.ok(posCabina.y > posVeh.y + 1.1 && posCabina.y < posVeh.y + 2.4);
+  const miraY1 = miraRegistrada.y;
+  const upX1 = upRegistrado.x;
+
+  veh.actualizar(0.08, { acelerar: -1, girar: -1, frenoMano: true }, { enCarretera: true, enLluvia: false, clima: 'soleado', friccion: 1 });
+  veh.actualizarCamara(camMock, 0.08);
+  assert.notEqual(miraRegistrada.y, miraY1);
+  assert.notEqual(upRegistrado.x, upX1);
+
+  assert.equal(veh.cambiarModoCamara(), 'dinamica');
+  assert.equal(veh.obtenerEstadoCabinaPrimeraPersona().visible, false);
+
+  vehFallback.destruir();
+  veh.destruir();
+});

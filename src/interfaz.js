@@ -40,7 +40,10 @@ import {
   obtenerEstadoEventosAndinos,
   obtenerEstadoRadioAndina,
   sintonizarRadioAndina,
+  sintonizarSiguienteRadioAndina,
   alternarRadioAndina,
+  alternarSilencioRadioAndina,
+  aplicarDuckingRadioDonRogelio,
   obtenerResumenMecanicasAndinas
 } from './partida.js';
 import { RUTAS_ASSETS_UI, catalogoAssets } from './catalogo_assets.js';
@@ -211,7 +214,8 @@ const ETIQUETAS_ESTADO = Object.freeze({
 const ETIQUETAS_CAMARA = Object.freeze({
   dinamica: 'Dinámica',
   carga: 'Carga',
-  panoramica: 'Panorámica'
+  panoramica: 'Panorámica',
+  cabina: 'Cabina'
 });
 
 const CONTROLES_RAPIDOS = Object.freeze([
@@ -221,8 +225,10 @@ const CONTROLES_RAPIDOS = Object.freeze([
   Object.freeze({ teclas: ['Shift'], texto: 'Turbo' }),
   Object.freeze({ teclas: ['E'], texto: 'Entregar' }),
   Object.freeze({ teclas: ['T'], texto: 'Radio AM' }),
+  Object.freeze({ teclas: ['M'], texto: 'Silencio' }),
   Object.freeze({ teclas: ['C'], texto: 'Cámara' }),
   Object.freeze({ teclas: ['H'], texto: 'Bocina' }),
+  Object.freeze({ teclas: ['F1'], texto: 'Teclas' }),
   Object.freeze({ teclas: ['F3'], texto: 'Hitboxes' }),
   Object.freeze({ teclas: ['F9'], texto: 'Tráiler' }),
   Object.freeze({ teclas: ['R'], texto: 'Reiniciar' })
@@ -2908,6 +2914,434 @@ body[data-modo-trailer="true"] #aviso-puesto {
   gap: 0.55rem;
 }
 
+.hud {
+  padding: 0.52rem 0.68rem;
+  gap: 0.4rem;
+}
+
+.hud-superior {
+  grid-template-columns: 13.2rem minmax(9.8rem, 12.2rem) 13.5rem;
+  gap: 0.5rem;
+}
+
+.hud-superior > .tarjeta {
+  padding: 0.34rem 0.48rem;
+  min-width: 0;
+}
+
+.hud-superior > .tarjeta::before {
+  margin: -0.34rem -0.48rem 0.24rem;
+  height: 2px;
+}
+
+.hud-superior .titulo {
+  margin: 0;
+  font-size: 0.72rem;
+}
+
+.hud-superior .subtitulo {
+  margin: 0.06rem 0 0.16rem;
+  font-size: 0.6rem;
+  line-height: 1.15;
+}
+
+.hud-superior .ra-cabecera-mision {
+  gap: 0.25rem;
+  margin-bottom: 0.08rem;
+}
+
+.hud-superior .ra-badge-mapa {
+  font-size: 0.56rem;
+  padding: 0.06rem 0.3rem;
+}
+
+.hud-superior .metricas {
+  gap: 0.58rem;
+}
+
+.hud-superior .metrica strong {
+  font-size: 0.98rem;
+  line-height: 1.05;
+}
+
+.hud-superior .metrica span {
+  font-size: 0.56rem;
+}
+
+.hud-superior .barra-cajas {
+  gap: 0.18rem;
+  margin-top: 0.22rem;
+}
+
+.hud-superior .caja-indicador {
+  height: 0.88rem;
+  font-size: 0.42rem;
+}
+
+.hud-superior .lista-puestos {
+  gap: 0.2rem;
+  margin-top: 0.2rem;
+}
+
+.hud-superior .etiqueta-puesto {
+  font-size: 0.56rem;
+  padding: 0.06rem 0.28rem;
+}
+
+.hud-superior .ra-fila-telemetria,
+.hud-superior .ra-bloque-economia-hud,
+.hud-superior .ra-bloque-temporizador,
+.hud-superior .ra-bloque-carga-hud {
+  margin-top: 0.2rem;
+  padding-top: 0.18rem;
+  font-size: 0.62rem;
+  gap: 0.28rem;
+}
+
+.hud-superior .ra-medidor-carga-pista {
+  height: 0.26rem;
+  margin-top: 0.12rem;
+}
+
+.hud-superior .ra-sprite-hud {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.ra-aviso-puntero {
+  top: 0.45rem;
+  padding: 0.14rem 0.5rem;
+  font-size: 0.62rem;
+}
+
+.ra-columna-centro-hud {
+  padding-top: 1.65rem;
+  gap: 0.28rem;
+}
+
+.tarjeta-brujula {
+  min-width: 10rem;
+  padding: 0.28rem 0.48rem;
+  gap: 0.4rem;
+}
+
+.brujula-esfera {
+  width: 2rem;
+  height: 2rem;
+}
+
+.brujula-flecha {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.brujula-etiqueta {
+  font-size: 0.54rem;
+}
+
+.brujula-objetivo {
+  font-size: 0.72rem;
+}
+
+.brujula-meta {
+  font-size: 0.62rem;
+  gap: 0.3rem;
+}
+
+.ra-banner-evento-dinamico[hidden] {
+  display: none;
+}
+
+.ra-banner-evento-dinamico {
+  padding: 0.3rem 0.48rem;
+  font-size: 0.64rem;
+}
+
+.ra-banner-evento-dinamico::before {
+  margin: -0.3rem -0.48rem 0.22rem;
+}
+
+.ra-evento-detalle {
+  margin: 0.12rem 0 0;
+  font-size: 0.6rem;
+}
+
+.ra-panel-velocidad {
+  gap: 0.28rem;
+}
+
+.ra-velocidad-fila {
+  gap: 0.4rem;
+}
+
+.ra-dial-velocidad {
+  width: 3.35rem;
+  height: 3.35rem;
+}
+
+.ra-dial-centro {
+  width: 2.7rem;
+  height: 2.7rem;
+  padding: 0.1rem;
+}
+
+.ra-dial-centro strong {
+  font-size: 0.72rem;
+}
+
+.ra-dial-centro span {
+  font-size: 0.46rem;
+  margin-top: 0.04rem;
+}
+
+.ra-acciones-hud {
+  gap: 0.18rem;
+}
+
+.ra-botones-fila {
+  gap: 0.2rem;
+}
+
+.ra-botones-fila button {
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  padding: 0.12rem 0.28rem;
+  font-size: 0.6rem;
+}
+
+.ra-camara-etiqueta {
+  font-size: 0.58rem;
+}
+
+.ra-bloque-turbo {
+  gap: 0.12rem;
+}
+
+.ra-turbo-cabecera {
+  font-size: 0.6rem;
+}
+
+.ra-turbo-pista {
+  height: 0.34rem;
+}
+
+.ra-telemetria-andina-grid {
+  gap: 0.22rem;
+  margin-top: 0.22rem;
+  padding-top: 0.22rem;
+}
+
+.ra-bloque-telemetria-andina {
+  padding: 0.2rem 0.32rem;
+  gap: 0.1rem;
+  font-size: 0.58rem;
+}
+
+.ra-telemetria-fila strong {
+  font-size: 0.62rem;
+}
+
+.ra-chip-estado {
+  padding: 0.04rem 0.24rem;
+  font-size: 0.54rem;
+}
+
+.ra-barra-retro-pista {
+  height: 0.26rem;
+}
+
+.ra-telemetria-sub {
+  font-size: 0.54rem;
+}
+
+.ra-comunicacion-andina {
+  position: fixed;
+  left: 0.68rem;
+  bottom: 0.68rem;
+  z-index: 42;
+  width: 15.2rem;
+  max-width: calc(100vw - 1.36rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: linear-gradient(180deg, rgba(31, 24, 19, 0.96) 0%, rgba(18, 13, 10, 0.96) 100%);
+  border: 2px solid #d97706;
+  border-radius: 2px;
+  box-shadow: inset 1px 1px 0 rgba(254, 243, 199, 0.2), inset -2px -2px 0 rgba(0, 0, 0, 0.7), 0 6px 16px rgba(0, 0, 0, 0.6);
+  color: #fef3c7;
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.ra-comunicacion-andina[hidden] {
+  display: none;
+}
+
+.ra-comunicacion-andina::before {
+  content: "";
+  display: block;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, #b91c1c 0 10px, #d97706 10px 20px, #15803d 20px 30px, #0369a1 30px 40px, #fbbf24 40px 50px);
+  pointer-events: none;
+}
+
+.ra-comunicacion-andina .ra-walkie-talkie {
+  position: static;
+  left: auto;
+  bottom: auto;
+  max-width: none;
+  width: 100%;
+  padding: 0.26rem 0.42rem;
+  gap: 0.38rem;
+  border: 0;
+  border-bottom: 1px solid rgba(217, 119, 6, 0.45);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.ra-comunicacion-andina .ra-walkie-retrato {
+  width: 2.05rem;
+  height: 2.05rem;
+  padding: 0.14rem;
+}
+
+.ra-comunicacion-andina .ra-walkie-cabecera {
+  font-size: 0.54rem;
+  gap: 0.28rem;
+}
+
+.ra-comunicacion-andina .ra-walkie-led {
+  width: 0.38rem;
+  height: 0.38rem;
+}
+
+.ra-comunicacion-andina .ra-walkie-texto {
+  font-size: 0.62rem;
+  line-height: 1.18;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ra-comunicacion-andina .ra-radio-andina-deck {
+  position: static;
+  width: 100%;
+  padding: 0.26rem 0.42rem;
+  gap: 0.14rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 0.6rem;
+}
+
+.ra-comunicacion-andina .ra-radio-andina-deck::before {
+  display: none;
+}
+
+.ra-comunicacion-andina .ra-radio-andina-deck[data-paranormal="true"] {
+  background: linear-gradient(180deg, rgba(38, 18, 54, 0.94) 0%, rgba(16, 10, 28, 0.94) 100%);
+}
+
+.ra-comunicacion-andina .ra-radio-locutor {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.ra-comunicacion-andina .ra-radio-titulo {
+  gap: 0.26rem;
+  font-size: 0.58rem;
+}
+
+.ra-comunicacion-andina #hud-radio-estacion {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ra-comunicacion-andina .ra-radio-acciones {
+  gap: 0.18rem;
+  flex-shrink: 0;
+}
+
+.ra-comunicacion-andina .ra-radio-acciones button {
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  padding: 0.08rem 0.3rem;
+  font-size: 0.56rem;
+}
+
+.ra-comunicacion-andina .ra-radio-meta {
+  font-size: 0.54rem;
+}
+
+.ra-comunicacion-andina .ra-radio-boletin {
+  font-size: 0.58rem;
+  line-height: 1.16;
+}
+
+.ra-radar-circular {
+  right: 0.68rem;
+  bottom: 0.68rem;
+  width: 6.2rem;
+  height: 6.2rem;
+}
+
+.hud-inferior {
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.hud-inferior .controles {
+  flex: 0 0 auto;
+  max-width: min(44rem, calc(100vw - 24rem));
+  padding: 0.28rem 0.52rem;
+  font-size: 0.64rem;
+  gap: 0.32rem;
+  justify-content: center;
+}
+
+.hud-inferior .controles[hidden] {
+  display: none;
+}
+
+.ra-boton-teclas-f1 {
+  pointer-events: auto;
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  padding: 0.12rem 0.5rem;
+  border: 1px solid #d97706;
+  border-radius: 2px;
+  background: rgba(24, 18, 14, 0.9);
+  color: #fde68a;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ra-boton-teclas-f1:hover {
+  background: #3a2a1f;
+}
+
+.ra-boton-teclas-f1:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+body[data-modo-trailer="true"] .ra-comunicacion-andina,
+body[data-modo-trailer="true"] .ra-boton-teclas-f1 {
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 @keyframes ra-pulso-alerta-goldsrc {
   0%, 100% { filter: brightness(1); }
   50% { filter: brightness(1.18); }
@@ -3830,7 +4264,8 @@ export function crearInterfaz(opciones = {}) {
   let elWalkieTexto = null;
   let elWalkieCanal = null;
   let temporizadorWalkie = null;
-  let estadoWalkieActual = { transmitiendo: false, mensaje: '', canal: 'CH-01 · Don Rogelio' };
+  let estadoWalkieActual = { transmitiendo: false, mensaje: '', canal: 'CH-01 · Don Rogelio', eventoId: null, eventoTipo: 'ninguno' };
+  let eventoActivoSincronizado = { activo: false, id: null, tipo: 'ninguno' };
   let elRadarContenedor = null;
   let elRadarCanvas = null;
   let ultimoEstadoRadarCircular = calcularDatosRadarCircular({});
@@ -3900,7 +4335,12 @@ export function crearInterfaz(opciones = {}) {
   let elRadioSenal = null;
   let elRadioBoletin = null;
   let botonSintonizarRadio = null;
+  let botonSilenciarRadio = null;
   let botonToggleRadio = null;
+  let elComunicacionBloque = null;
+  let elBarraControlesHud = null;
+  let botonToggleControles = null;
+  let controlesVisibles = false;
   let domGameplayMontado = false;
   let estadoFSMActual = null;
   let ultimoEventoAnunciadoClave = '';
@@ -3970,7 +4410,19 @@ export function crearInterfaz(opciones = {}) {
     if (alSintonizarRadio) {
       return alSintonizarRadio();
     }
-    const estaciones = ['cumbre_am', 'sierra_viva', 'trueno_andino', 'frecuencia_misterio'];
+    if (typeof sintonizarSiguienteRadioAndina === 'function') {
+      const res = sintonizarSiguienteRadioAndina();
+      if (res && res.ok && res.station) {
+        transmitirWalkieTalkie(`Sintonizado: ${res.station.name}`, {
+          canal: `${res.station.frequencyKhz} AM`,
+          silencioso: true,
+          sinDucking: true
+        });
+      }
+      actualizarIndicadoresAndinos({});
+      return res;
+    }
+    const estaciones = ['sierra_viva', 'chicha_power', 'cumbre_am', 'trueno_andino'];
     const estadoActual = typeof obtenerEstadoRadioAndina === 'function' ? obtenerEstadoRadioAndina() : null;
     const actualId = estadoActual && estadoActual.cumbreAM ? estadoActual.cumbreAM.stationId : 'cumbre_am';
     const idx = estaciones.indexOf(actualId);
@@ -3980,7 +4432,8 @@ export function crearInterfaz(opciones = {}) {
       if (res && res.ok && res.station) {
         transmitirWalkieTalkie(`Sintonizado: ${res.station.name}`, {
           canal: `${res.station.frequencyKhz} AM`,
-          silencioso: true
+          silencioso: true,
+          sinDucking: true
         });
       }
       actualizarIndicadoresAndinos({});
@@ -3999,6 +4452,27 @@ export function crearInterfaz(opciones = {}) {
       return estado;
     }
     return false;
+  }
+
+  function alternarSilencioRadioUI(forzar = null) {
+    if (typeof alternarSilencioRadioAndina === 'function') {
+      const silenciada = alternarSilencioRadioAndina(forzar);
+      actualizarIndicadoresAndinos({});
+      return silenciada;
+    }
+    return false;
+  }
+
+  function alternarBarraControles(forzar = null) {
+    controlesVisibles = typeof forzar === 'boolean' ? forzar : !controlesVisibles;
+    if (elBarraControlesHud) {
+      elBarraControlesHud.hidden = !controlesVisibles;
+    }
+    if (botonToggleControles) {
+      botonToggleControles.setAttribute('aria-expanded', String(controlesVisibles));
+      botonToggleControles.textContent = controlesVisibles ? 'F1 · Ocultar' : 'F1 · Teclas';
+    }
+    return controlesVisibles;
   }
 
   function obtenerInfoMapa(idMapa = mapaSeleccionado) {
@@ -5165,6 +5639,7 @@ export function crearInterfaz(opciones = {}) {
       elEventoBanner.className = 'ra-banner-evento-dinamico';
       elEventoBanner.id = 'hud-evento-dinamico';
       elEventoBanner.dataset.activo = 'false';
+      elEventoBanner.hidden = true;
       elEventoBanner.setAttribute('aria-label', 'Eventos dinámicos andinos');
 
       const cabEvento = document.createElement('div');
@@ -5480,12 +5955,24 @@ export function crearInterfaz(opciones = {}) {
       }
     }
 
+    if (document.body && !document.getElementById('hud-comunicacion-andina')) {
+      elComunicacionBloque = document.createElement('section');
+      elComunicacionBloque.className = 'ra-comunicacion-andina';
+      elComunicacionBloque.id = 'hud-comunicacion-andina';
+      elComunicacionBloque.setAttribute('aria-label', 'Walkie-Talkie y Radio Andina');
+      elComunicacionBloque.hidden = true;
+      document.body.appendChild(elComunicacionBloque);
+    } else if (document.getElementById('hud-comunicacion-andina')) {
+      elComunicacionBloque = document.getElementById('hud-comunicacion-andina');
+    }
+
     const hudInferior = document.querySelector('.hud-inferior');
-    if (hudInferior && !document.getElementById('hud-radio-andina')) {
+    if ((elComunicacionBloque || hudInferior) && !document.getElementById('hud-radio-andina')) {
       elRadioDeck = document.createElement('section');
       elRadioDeck.className = 'ra-radio-andina-deck';
       elRadioDeck.id = 'hud-radio-andina';
       elRadioDeck.dataset.encendida = 'true';
+      elRadioDeck.dataset.silenciada = 'false';
       elRadioDeck.dataset.paranormal = 'false';
       elRadioDeck.setAttribute('aria-label', 'Radio Andina AM');
 
@@ -5504,7 +5991,7 @@ export function crearInterfaz(opciones = {}) {
       ledRadio.setAttribute('aria-hidden', 'true');
       elRadioEstacion = document.createElement('span');
       elRadioEstacion.id = 'hud-radio-estacion';
-      elRadioEstacion.textContent = '890 AM · RADIO CUMBRE AM';
+      elRadioEstacion.textContent = '1180 AM · RADIO CUMBRE ROCK';
       if (retratoLocutor) {
         titRadio.append(retratoLocutor, ledRadio, elRadioEstacion);
       } else {
@@ -5517,7 +6004,15 @@ export function crearInterfaz(opciones = {}) {
       botonSintonizarRadio = document.createElement('button');
       botonSintonizarRadio.type = 'button';
       botonSintonizarRadio.id = 'boton-sintonizar-radio';
-      botonSintonizarRadio.textContent = 'T · Dial';
+      botonSintonizarRadio.textContent = 'T';
+      botonSintonizarRadio.setAttribute('aria-label', 'T Sintonizar siguiente emisora');
+
+      botonSilenciarRadio = document.createElement('button');
+      botonSilenciarRadio.type = 'button';
+      botonSilenciarRadio.id = 'boton-silenciar-radio';
+      botonSilenciarRadio.textContent = 'M';
+      botonSilenciarRadio.setAttribute('aria-label', 'M Silenciar radio');
+      botonSilenciarRadio.setAttribute('aria-pressed', 'false');
 
       botonToggleRadio = document.createElement('button');
       botonToggleRadio.type = 'button';
@@ -5525,7 +6020,7 @@ export function crearInterfaz(opciones = {}) {
       botonToggleRadio.textContent = 'ON';
       botonToggleRadio.setAttribute('aria-pressed', 'true');
 
-      accRadio.append(botonSintonizarRadio, botonToggleRadio);
+      accRadio.append(botonSintonizarRadio, botonSilenciarRadio, botonToggleRadio);
       cabRadio.append(titRadio, accRadio);
 
       const metaRadio = document.createElement('div');
@@ -5538,14 +6033,18 @@ export function crearInterfaz(opciones = {}) {
       elRadioBoletin = document.createElement('p');
       elRadioBoletin.className = 'ra-radio-boletin';
       elRadioBoletin.id = 'hud-radio-boletin';
-      elRadioBoletin.textContent = 'En sintonía · Música y reportes de la cordillera';
+      elRadioBoletin.textContent = 'En sintonía · Música andina real';
 
       elRadioDeck.append(cabRadio, metaRadio, elRadioBoletin);
-      const barraControlesInf = hudInferior.querySelector('.controles');
-      if (barraControlesInf) {
-        hudInferior.insertBefore(elRadioDeck, barraControlesInf);
-      } else {
-        hudInferior.appendChild(elRadioDeck);
+      if (elComunicacionBloque) {
+        elComunicacionBloque.appendChild(elRadioDeck);
+      } else if (hudInferior) {
+        const barraControlesInf = hudInferior.querySelector('.controles');
+        if (barraControlesInf) {
+          hudInferior.insertBefore(elRadioDeck, barraControlesInf);
+        } else {
+          hudInferior.appendChild(elRadioDeck);
+        }
       }
     } else if (document.getElementById('hud-radio-andina')) {
       elRadioDeck = document.getElementById('hud-radio-andina');
@@ -5553,6 +6052,7 @@ export function crearInterfaz(opciones = {}) {
       elRadioSenal = document.getElementById('hud-radio-senal');
       elRadioBoletin = document.getElementById('hud-radio-boletin');
       botonSintonizarRadio = document.getElementById('boton-sintonizar-radio');
+      botonSilenciarRadio = document.getElementById('boton-silenciar-radio');
       botonToggleRadio = document.getElementById('boton-toggle-radio');
     }
 
@@ -5560,6 +6060,12 @@ export function crearInterfaz(opciones = {}) {
       registrarListenerInterfaz(botonSintonizarRadio, 'click', () => {
         botonSintonizarRadio.blur();
         sintonizarSiguienteRadioUI();
+      });
+    }
+    if (botonSilenciarRadio) {
+      registrarListenerInterfaz(botonSilenciarRadio, 'click', () => {
+        botonSilenciarRadio.blur();
+        alternarSilencioRadioUI();
       });
     }
     if (botonToggleRadio) {
@@ -5571,6 +6077,10 @@ export function crearInterfaz(opciones = {}) {
 
     const barraControles = document.querySelector('.hud-inferior .controles');
     if (barraControles) {
+      elBarraControlesHud = barraControles;
+      elBarraControlesHud.id = 'barra-controles-hud';
+      controlesVisibles = false;
+      elBarraControlesHud.hidden = true;
       const nodos = [];
       for (const control of CONTROLES_RAPIDOS) {
         const span = document.createElement('span');
@@ -5582,7 +6092,25 @@ export function crearInterfaz(opciones = {}) {
         span.append(` ${control.texto}`);
         nodos.push(span);
       }
-      barraControles.replaceChildren(...nodos);
+      elBarraControlesHud.replaceChildren(...nodos);
+      if (hudInferior && !document.getElementById('boton-toggle-controles')) {
+        botonToggleControles = document.createElement('button');
+        botonToggleControles.type = 'button';
+        botonToggleControles.id = 'boton-toggle-controles';
+        botonToggleControles.className = 'ra-boton-teclas-f1';
+        botonToggleControles.textContent = 'F1 · Teclas';
+        botonToggleControles.setAttribute('aria-controls', 'barra-controles-hud');
+        botonToggleControles.setAttribute('aria-expanded', 'false');
+        hudInferior.appendChild(botonToggleControles);
+      } else if (document.getElementById('boton-toggle-controles')) {
+        botonToggleControles = document.getElementById('boton-toggle-controles');
+      }
+      if (botonToggleControles) {
+        registrarListenerInterfaz(botonToggleControles, 'click', () => {
+          botonToggleControles.blur();
+          alternarBarraControles();
+        });
+      }
     }
   }
 
@@ -6080,7 +6608,11 @@ export function crearInterfaz(opciones = {}) {
       cuerpo.append(cab, elWalkieTexto);
 
       elWalkieContenedor.append(retrato, cuerpo);
-      document.body.appendChild(elWalkieContenedor);
+      if (elComunicacionBloque) {
+        elComunicacionBloque.insertBefore(elWalkieContenedor, elComunicacionBloque.firstChild);
+      } else {
+        document.body.appendChild(elWalkieContenedor);
+      }
     } else {
       elWalkieContenedor = document.getElementById('walkie-talkie-rogelio');
       elWalkieTexto = document.getElementById('walkie-talkie-texto');
@@ -6189,32 +6721,78 @@ export function crearInterfaz(opciones = {}) {
     return true;
   }
 
+  function detectarTipoEventoEnTexto(textoEval) {
+    if (/huaico|lodo|deslizamiento/.test(textoEval)) return 'huaico';
+    if (/sismo|terremoto|temblor/.test(textoEval)) return 'sismo';
+    if (/paro comunal|barricada|bloqueando el paso/.test(textoEval)) return 'paro_comunal';
+    if (/alpacas cruzando|cruce de alpacas/.test(textoEval)) return 'cruce_alpacas';
+    return null;
+  }
+
   function transmitirWalkieTalkie(mensaje, opcionesWalkie = {}) {
     const texto = typeof mensaje === 'string' && mensaje.trim() ? mensaje.trim() : '';
     if (!texto) {
       return false;
     }
     const opts = opcionesWalkie && typeof opcionesWalkie === 'object' ? opcionesWalkie : {};
+    const textoEval = `${opts.canal || ''} ${texto}`.toLowerCase();
+    const tipoExplicito = typeof opts.eventoTipo === 'string' ? opts.eventoTipo : null;
+    const tipoDetectado = tipoExplicito && tipoExplicito !== 'ninguno' ? tipoExplicito : detectarTipoEventoEnTexto(textoEval);
+    if (!opts.forzarSincronizacionEvento) {
+      if (opts.soloSinEvento && eventoActivoSincronizado.activo) {
+        return false;
+      }
+      if (eventoActivoSincronizado.activo) {
+        if (tipoDetectado && tipoDetectado !== eventoActivoSincronizado.tipo) {
+          return false;
+        }
+      } else if (tipoDetectado) {
+        return false;
+      }
+    }
     const canal = typeof opts.canal === 'string' && opts.canal ? opts.canal : 'CH-01 · DON ROGELIO';
     const duracionMs = esNumeroValido(opts.duracionMs) && opts.duracionMs > 400 ? opts.duracionMs : 4200;
-    const textoEval = `${canal} ${texto}`.toLowerCase();
     const estadoRetrato =
       opts.retrato && RUTAS_ASSETS_UI.retratos[opts.retrato]
         ? opts.retrato
         : /multa|tránsito|transito|polic|radar|sirena/.test(textoEval)
           ? 'multa'
-          : /alerta|peligro|huaico|sismo|hielo|freno|soroche|tren|cuidado|lava|ráfaga|rafaga|clima/.test(textoEval)
+          : /alerta|peligro|huaico|sismo|paro|hielo|freno|soroche|tren|cuidado|lava|ráfaga|rafaga|clima/.test(textoEval)
             ? 'alerta'
             : 'normal';
-    estadoWalkieActual = { transmitiendo: true, mensaje: texto, canal, retrato: estadoRetrato };
+    const eventoTipoFinal = opts.forzarSincronizacionEvento
+      ? (tipoExplicito || 'ninguno')
+      : eventoActivoSincronizado.activo
+        ? eventoActivoSincronizado.tipo
+        : 'ninguno';
+    const eventoIdFinal = opts.forzarSincronizacionEvento
+      ? (opts.eventoId ?? null)
+      : eventoActivoSincronizado.activo
+        ? eventoActivoSincronizado.id
+        : null;
+    estadoWalkieActual = {
+      transmitiendo: true,
+      mensaje: texto,
+      canal,
+      retrato: estadoRetrato,
+      eventoId: eventoIdFinal,
+      eventoTipo: eventoTipoFinal
+    };
     if (opts.silencioso !== true && typeof reproducirRogerBeepWalkie === 'function') {
       reproducirRogerBeepWalkie(Math.min(720, Math.max(280, texto.length * 10)));
     }
+    if (opts.sinDucking !== true && typeof aplicarDuckingRadioDonRogelio === 'function') {
+      aplicarDuckingRadioDonRogelio(true, duracionMs);
+    }
     anunciarTexto(`Don Rogelio por Walkie-Talkie: ${texto}`);
+    if (elComunicacionBloque) {
+      elComunicacionBloque.hidden = false;
+    }
     if (elWalkieContenedor) {
       elWalkieContenedor.hidden = false;
       elWalkieContenedor.dataset.transmitiendo = 'true';
       elWalkieContenedor.dataset.retrato = estadoRetrato;
+      elWalkieContenedor.dataset.eventoTipo = eventoTipoFinal;
       if (elWalkieRetratoImg) {
         elWalkieRetratoImg.src = RUTAS_ASSETS_UI.retratos[estadoRetrato];
       }
@@ -6233,6 +6811,9 @@ export function crearInterfaz(opciones = {}) {
         estadoWalkieActual = { ...estadoWalkieActual, transmitiendo: false };
         if (elWalkieContenedor) {
           elWalkieContenedor.dataset.transmitiendo = 'false';
+        }
+        if (opts.sinDucking !== true && typeof aplicarDuckingRadioDonRogelio === 'function') {
+          aplicarDuckingRadioDonRogelio(false, 0);
         }
       }, duracionMs);
     }
@@ -6653,6 +7234,13 @@ export function crearInterfaz(opciones = {}) {
       finalizarCinematicaIntro(true);
       return;
     }
+    if (evento.key === 'F1' && !evento.repeat) {
+      if (typeof evento.preventDefault === 'function') {
+        evento.preventDefault();
+      }
+      alternarBarraControles();
+      return;
+    }
     if (evento.key === 'F9' && !evento.repeat) {
       if (typeof evento.preventDefault === 'function') {
         evento.preventDefault();
@@ -6818,9 +7406,18 @@ export function crearInterfaz(opciones = {}) {
         ? 'Toca bocina [H] para despejar la vía.'
         : `Agarre ${agarrePct}% · Mantén el control en la ruta.`);
       const claveAnuncio = `${ev.id || eventoTipo}`;
-      if (claveAnuncio !== ultimoEventoAnunciadoClave) {
+      eventoActivoSincronizado = { activo: true, id: claveAnuncio, tipo: eventoTipo };
+      if (claveAnuncio !== ultimoEventoAnunciadoClave || estadoWalkieActual.eventoTipo !== eventoTipo) {
         ultimoEventoAnunciadoClave = claveAnuncio;
         anunciarTexto(`Evento andino activo: ${etiqueta}. ${eventoDetalle}`);
+        transmitirWalkieTalkie(`${etiqueta}: ${eventoDetalle}`, {
+          canal: `CH-02 · ${etiqueta}`,
+          eventoId: claveAnuncio,
+          eventoTipo,
+          retrato: 'alerta',
+          forzarSincronizacionEvento: true,
+          duracionMs: Math.max(4500, Math.round(eventoRestante * 1000))
+        });
       }
     } else if (quimica && (quimica.chickensInCabin > 0 || quimica.petrifiedCount > 0)) {
       eventoActivo = true;
@@ -6829,13 +7426,27 @@ export function crearInterfaz(opciones = {}) {
       eventoDetalle = quimica.chickensInCabin > 0
         ? `${quimica.chickensInCabin} gallinas en cabina reducen visibilidad.`
         : `${quimica.petrifiedCount} saco(s) de cemento petrificado(s) por lluvia.`;
+      eventoActivoSincronizado = { activo: false, id: null, tipo: 'ninguno' };
     } else {
+      const habiaEventoActivo = eventoActivoSincronizado.activo;
+      eventoActivoSincronizado = { activo: false, id: null, tipo: 'ninguno' };
       ultimoEventoAnunciadoClave = '';
+      if (habiaEventoActivo || (estadoWalkieActual.eventoTipo && estadoWalkieActual.eventoTipo !== 'ninguno')) {
+        transmitirWalkieTalkie('Ruta despejada en la cordillera, sobrino. Sigue atento al camino.', {
+          canal: 'CH-02 · RUTA DESPEJADA',
+          eventoId: null,
+          eventoTipo: 'ninguno',
+          retrato: 'normal',
+          forzarSincronizacionEvento: true,
+          silencioso: true
+        });
+      }
     }
 
     if (elEventoBanner) {
       elEventoBanner.dataset.activo = String(eventoActivo);
       elEventoBanner.dataset.tipo = eventoTipo || 'ninguno';
+      elEventoBanner.hidden = !eventoActivo;
     }
     if (elEventoTitulo) {
       elEventoTitulo.textContent = eventoTitulo;
@@ -6848,15 +7459,20 @@ export function crearInterfaz(opciones = {}) {
     const cumbre = (radioState && radioState.cumbreAM) || {};
     const para = (radioState && radioState.paranormal) || {};
     const encendida = typeof cumbre.poweredOn === 'boolean' ? cumbre.poweredOn : true;
-    const freqKhz = esNumeroValido(cumbre.frequencyKhz) ? Math.round(cumbre.frequencyKhz) : 890;
-    const emisora = typeof cumbre.stationName === 'string' && cumbre.stationName ? cumbre.stationName : 'Radio Cumbre AM';
+    const silenciada = Boolean(cumbre.muted);
+    const duckingFactor = esNumeroValido(cumbre.duckingFactor) ? cumbre.duckingFactor : 1;
+    const duckingActivo = duckingFactor < 0.99;
+    const freqKhz = esNumeroValido(cumbre.frequencyKhz) ? Math.round(cumbre.frequencyKhz) : 1180;
+    const emisora = typeof cumbre.stationName === 'string' && cumbre.stationName ? cumbre.stationName : 'Radio Cumbre Rock 1180 AM';
     const senal = esNumeroValido(cumbre.signalQuality) ? limitar(cumbre.signalQuality, 0, 1) : 1;
     const paranormalActivo = Boolean(para.active);
-    let boletinTexto = 'En sintonía · Música y reportes de la cordillera';
+    let boletinTexto = 'En sintonía · Música andina real';
     if (paranormalActivo && para.activeEvent) {
       boletinTexto = `⚡ 1313 AM · ${para.activeEvent.label || para.activeEvent.type}`;
     } else if (!encendida) {
-      boletinTexto = 'RADIO APAGADA · Pulsa ON o [T] para sintonizar';
+      boletinTexto = 'RADIO APAGADA · [T] Dial o ON';
+    } else if (silenciada) {
+      boletinTexto = 'SILENCIADA · Pulsa [M] para escuchar';
     } else if (cumbre.currentBroadcast && cumbre.currentBroadcast.text) {
       boletinTexto = cumbre.currentBroadcast.text;
     } else if (senal < 0.3) {
@@ -6865,6 +7481,8 @@ export function crearInterfaz(opciones = {}) {
 
     if (elRadioDeck) {
       elRadioDeck.dataset.encendida = String(encendida);
+      elRadioDeck.dataset.silenciada = String(silenciada);
+      elRadioDeck.dataset.ducking = String(duckingActivo);
       elRadioDeck.dataset.paranormal = String(paranormalActivo);
     }
     if (elRadioEstacion) {
@@ -6872,11 +7490,23 @@ export function crearInterfaz(opciones = {}) {
       elRadioEstacion.textContent = nombreUpper.includes('AM') ? nombreUpper : `${freqKhz} AM · ${nombreUpper}`;
     }
     if (elRadioSenal) {
-      const etiquetaVentana = paranormalActivo ? 'ANOMALÍA 1313' : encendida ? 'AM ACTIVA' : 'APAGADA';
+      const etiquetaVentana = paranormalActivo
+        ? 'ANOMALÍA 1313'
+        : !encendida
+          ? 'APAGADA'
+          : silenciada
+            ? 'SILENCIO [M]'
+            : duckingActivo
+              ? 'VOZ 30%'
+              : 'AM ACTIVA';
       elRadioSenal.textContent = `Señal ${Math.round(senal * 100)}% · ${etiquetaVentana}`;
     }
     if (elRadioBoletin) {
       elRadioBoletin.textContent = boletinTexto;
+    }
+    if (botonSilenciarRadio) {
+      botonSilenciarRadio.textContent = silenciada ? 'M✕' : 'M';
+      botonSilenciarRadio.setAttribute('aria-pressed', String(silenciada));
     }
     if (botonToggleRadio) {
       botonToggleRadio.textContent = encendida ? 'ON' : 'OFF';
@@ -6908,11 +7538,15 @@ export function crearInterfaz(opciones = {}) {
       },
       radioAndina: {
         encendida,
+        silenciada,
+        duckingFactor,
         emisora,
         frecuenciaKhz: freqKhz,
         senal: Number(senal.toFixed(2)),
         boletin: boletinTexto,
-        paranormalActivo
+        paranormalActivo,
+        pistaAudio: cumbre.trackSrc || null,
+        reproduciendoPista: Boolean(cumbre.playingTrack)
       }
     };
     return ultimaTelemetriaAndina;
@@ -7006,6 +7640,9 @@ export function crearInterfaz(opciones = {}) {
     explorandoHub3D = false;
     marcaTiempoAnterior = null;
 
+    if (typeof aplicarDuckingRadioDonRogelio === 'function') {
+      aplicarDuckingRadioDonRogelio(false, 0);
+    }
     const nodosBodyRemover = [
       elAvisoPuntero,
       elOverlayCarga,
@@ -7017,6 +7654,7 @@ export function crearInterfaz(opciones = {}) {
       elBoletaMulta,
       elPopupLogro,
       elPopupFlotante,
+      elComunicacionBloque,
       elWalkieContenedor,
       elRadarContenedor,
       elClasificacionCarrera,
@@ -7033,12 +7671,16 @@ export function crearInterfaz(opciones = {}) {
     const nodosHudRemover = [
       elColumnaCentroHud,
       elRadioDeck,
+      botonToggleControles,
       typeof document !== 'undefined' ? document.getElementById('hud-telemetria-andina') : null
     ];
     for (const nodo of nodosHudRemover) {
       if (nodo && nodo.parentNode) {
         nodo.parentNode.removeChild(nodo);
       }
+    }
+    if (elBarraControlesHud) {
+      elBarraControlesHud.hidden = true;
     }
 
     if (elPanelInicio && typeof elPanelInicio.replaceChildren === 'function') {
@@ -7122,7 +7764,12 @@ export function crearInterfaz(opciones = {}) {
     elRadioSenal = null;
     elRadioBoletin = null;
     botonSintonizarRadio = null;
+    botonSilenciarRadio = null;
     botonToggleRadio = null;
+    elComunicacionBloque = null;
+    elBarraControlesHud = null;
+    botonToggleControles = null;
+    controlesVisibles = false;
     tarjetasMapaNodos.clear();
     domGameplayMontado = false;
     return true;
@@ -7732,6 +8379,9 @@ export function crearInterfaz(opciones = {}) {
     if (elRadarContenedor) {
       elRadarContenedor.hidden = !jugandoEnRuta;
     }
+    if (elComunicacionBloque) {
+      elComunicacionBloque.hidden = !jugandoEnRuta;
+    }
     if (elWalkieContenedor) {
       elWalkieContenedor.hidden = !jugandoEnRuta;
     }
@@ -7746,9 +8396,10 @@ export function crearInterfaz(opciones = {}) {
         radarMulta: radar,
         obtenerCentroCarretera: datos.obtenerCentroCarretera
       });
-      if (datos.clima && datos.clima.alerta && datos.clima.alerta !== ultimaAlertaWalkieClima) {
+      const hayEventoDinamicoActivo = Boolean(datos.eventosAndinos && datos.eventosAndinos.active && datos.eventosAndinos.activeEvent);
+      if (!hayEventoDinamicoActivo && !eventoActivoSincronizado.activo && datos.clima && datos.clima.alerta && datos.clima.alerta !== ultimaAlertaWalkieClima) {
         ultimaAlertaWalkieClima = datos.clima.alerta;
-        transmitirWalkieTalkie(datos.clima.alerta, { canal: 'CH-02 · CLIMA CORDILLERA' });
+        transmitirWalkieTalkie(datos.clima.alerta, { canal: 'CH-02 · CLIMA CORDILLERA', eventoTipo: 'ninguno' });
       }
       const modoCar = datos.modoCarrera || (estadoPartidaGlobal ? estadoPartidaGlobal.modoCarrera : null);
       if (modoCar && modoCar.activo) {
@@ -7903,8 +8554,14 @@ export function crearInterfaz(opciones = {}) {
     if (elRadarContenedor) {
       elRadarContenedor.hidden = true;
     }
+    if (elComunicacionBloque) {
+      elComunicacionBloque.hidden = true;
+    }
     if (elWalkieContenedor) {
       elWalkieContenedor.hidden = true;
+    }
+    if (typeof aplicarDuckingRadioDonRogelio === 'function') {
+      aplicarDuckingRadioDonRogelio(false, 0);
     }
     if (elPopupFlotante) {
       elPopupFlotante.hidden = true;
@@ -7956,6 +8613,15 @@ export function crearInterfaz(opciones = {}) {
       elPopupFlotante.hidden = true;
     }
     ultimaAlertaWalkieClima = '';
+    ultimoEventoAnunciadoClave = '';
+    eventoActivoSincronizado = { activo: false, id: null, tipo: 'ninguno' };
+    estadoWalkieActual = { ...estadoWalkieActual, eventoId: null, eventoTipo: 'ninguno' };
+    if (elWalkieContenedor) {
+      elWalkieContenedor.dataset.eventoTipo = 'ninguno';
+    }
+    if (typeof aplicarDuckingRadioDonRogelio === 'function') {
+      aplicarDuckingRadioDonRogelio(false, 0);
+    }
     if (elCronometroHud) {
       elCronometroHud.textContent = '00:00.0';
     }
@@ -7995,6 +8661,7 @@ export function crearInterfaz(opciones = {}) {
       ultimoPopupFlotante: ultimoPopupFlotante ? { ...ultimoPopupFlotante } : null,
       musicaAdaptativa: typeof obtenerEstadoMusicaAdaptativa === 'function' ? obtenerEstadoMusicaAdaptativa() : null,
       domGameplayMontado,
+      controlesVisibles,
       listenersActivos: listenersInterfaz.length,
       estadoFSM: estadoFSMActual,
       telemetriaAndina: {
@@ -8027,6 +8694,9 @@ export function crearInterfaz(opciones = {}) {
     }),
     sintonizarSiguienteRadioUI,
     alternarRadioUI,
+    alternarSilencioRadioUI,
+    alternarBarraControles,
+    estaBarraControlesVisible: () => controlesVisibles,
     mostrarMenuInicio,
     ocultarMenuInicio,
     mostrarPantallaFinal,

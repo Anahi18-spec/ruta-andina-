@@ -1589,8 +1589,11 @@ export class EstadoGameplay extends EstadoJuegoBase {
     }
 
     const estadoVehiculo = vehiculo && typeof vehiculo.obtenerEstado === 'function' ? vehiculo.obtenerEstado() : null;
+    const eventoAndinoActual = partida && typeof partida.obtenerEstadoEventosAndinos === 'function'
+      ? partida.obtenerEstadoEventosAndinos()
+      : undefined;
     if (escenario && typeof escenario.actualizar === 'function') {
-      escenario.actualizar(delta, this._tiempoTotal, estadoVehiculo);
+      escenario.actualizar(delta, this._tiempoTotal, estadoVehiculo, eventoAndinoActual);
     }
     if (mapasModulares && typeof mapasModulares.actualizar === 'function') {
       mapasModulares.actualizar(delta, this._tiempoTotal);

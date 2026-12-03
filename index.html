@@ -707,7 +707,7 @@
       alSiguienteMapa: mapaId => cargarMapaConPantalla(mapaId, true)
     });
 
-    configurarPartida({ vehiculo, interfaz });
+    configurarPartida({ escenario, vehiculo, interfaz });
 
     const mapasModulares = new CargadorMapasModulares({
       escena,
@@ -1079,14 +1079,15 @@
       }
       const climaEsc = escenario.obtenerEstadoClima();
       const eventoAndino = obtenerEstadoEventosAndinos();
+      if (typeof escenario.aplicarEventoDinamico === 'function') {
+        escenario.aplicarEventoDinamico(eventoAndino, estadoVehiculo);
+      }
       const radioAndina = obtenerEstadoRadioAndina();
       const resumenAndino = obtenerResumenMecanicasAndinas();
-      const alertaEvento = eventoAndino && eventoAndino.activeEvent ? eventoAndino.activeEvent.alertaTexto : '';
       const alertaSoroche = estadoVehiculo && estadoVehiculo.sorocheActivo
         ? `¡SOROCHE (${estadoVehiculo.altitudMsnm} msnm)! Pérdida de potencia en altura.`
         : '';
       const alertaClima =
-        alertaEvento ||
         alertaSoroche ||
         (climaEsc.tipoParticulas === 'viento'
           ? '¡Ráfagas laterales en el Puente del Abismo! Contravolantea con calma, sobrino.'
@@ -1127,6 +1128,7 @@
           actualizarPartida,
           obtenerResumenPartida,
           obtenerEstadoModoCarrera,
+          obtenerEstadoEventosAndinos,
           esPuestoAtendido
         },
         interfaz,
@@ -1156,6 +1158,7 @@
           actualizarPartida,
           obtenerResumenPartida,
           obtenerEstadoModoCarrera,
+          obtenerEstadoEventosAndinos,
           esPuestoAtendido
         },
         interfaz,

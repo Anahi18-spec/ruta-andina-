@@ -15,16 +15,44 @@ export const AUDIO_BUSES = Object.freeze({
   PARANORMAL: 'paranormal'
 });
 
-export const RADIO_STATIONS = Object.freeze({
-  CUMBRE_AM: Object.freeze({
-    id: 'cumbre_am',
-    name: 'Radio Cumbre 1180 AM - La Voz de los Abismos',
-    frequencyKhz: 1180,
-    band: 'AM',
-    host: 'Don Jacinto Quispe',
-    genre: 'chicha_psicodelica',
-    basePower: 1.0
+export const RADIO_DUCKING_ROGELIO = 0.3;
+
+export const RADIO_AUDIO_TRACKS = Object.freeze({
+  sierra_viva: Object.freeze({
+    key: 'radioSierraViva',
+    src: './assets/audio/radio_940_sierra_viva.wav',
+    frequencyKhz: 940
   }),
+  chicha_power: Object.freeze({
+    key: 'radioChichaPower',
+    src: './assets/audio/radio_1020_chicha_power.wav',
+    frequencyKhz: 1020
+  }),
+  cumbre_am: Object.freeze({
+    key: 'radioCumbreRock',
+    src: './assets/audio/radio_1180_cumbre_rock.wav',
+    frequencyKhz: 1180
+  }),
+  trueno_andino: Object.freeze({
+    key: 'radioFrecuenciaAbismo',
+    src: './assets/audio/radio_1420_frecuencia_abismo.wav',
+    frequencyKhz: 1420
+  }),
+  frecuencia_misterio: Object.freeze({
+    key: 'radioFrecuenciaAbismo',
+    src: './assets/audio/radio_1420_frecuencia_abismo.wav',
+    frequencyKhz: 1313
+  })
+});
+
+export const RADIO_DIAL_MUSICAL = Object.freeze([
+  'sierra_viva',
+  'chicha_power',
+  'cumbre_am',
+  'trueno_andino'
+]);
+
+export const RADIO_STATIONS = Object.freeze({
   SIERRA_VIVA: Object.freeze({
     id: 'sierra_viva',
     name: 'Radio Sierra Viva 940 AM',
@@ -32,16 +60,42 @@ export const RADIO_STATIONS = Object.freeze({
     band: 'AM',
     host: 'Comadre Marisol',
     genre: 'huayno_epico',
-    basePower: 0.88
+    basePower: 0.92,
+    trackKey: RADIO_AUDIO_TRACKS.sierra_viva.key,
+    audioSrc: RADIO_AUDIO_TRACKS.sierra_viva.src
+  }),
+  CHICHA_POWER: Object.freeze({
+    id: 'chicha_power',
+    name: 'Radio Chicha Power 1020 AM',
+    frequencyKhz: 1020,
+    band: 'AM',
+    host: 'DJ Chicha Brava',
+    genre: 'chicha_psicodelica',
+    basePower: 0.95,
+    trackKey: RADIO_AUDIO_TRACKS.chicha_power.key,
+    audioSrc: RADIO_AUDIO_TRACKS.chicha_power.src
+  }),
+  CUMBRE_AM: Object.freeze({
+    id: 'cumbre_am',
+    name: 'Radio Cumbre Rock 1180 AM',
+    frequencyKhz: 1180,
+    band: 'AM',
+    host: 'Don Jacinto Quispe',
+    genre: 'rock_andino',
+    basePower: 1.0,
+    trackKey: RADIO_AUDIO_TRACKS.cumbre_am.key,
+    audioSrc: RADIO_AUDIO_TRACKS.cumbre_am.src
   }),
   TRUENO_ANDINO: Object.freeze({
     id: 'trueno_andino',
-    name: 'Trueno Andino 1420 AM',
+    name: 'Frecuencia Abismo 1420 AM',
     frequencyKhz: 1420,
     band: 'AM',
     host: 'Cholo Voltaje',
-    genre: 'rock_andino',
-    basePower: 0.82
+    genre: 'frecuencia_abismo',
+    basePower: 0.88,
+    trackKey: RADIO_AUDIO_TRACKS.trueno_andino.key,
+    audioSrc: RADIO_AUDIO_TRACKS.trueno_andino.src
   }),
   FRECUENCIA_MISTERIO: Object.freeze({
     id: 'frecuencia_misterio',
@@ -51,7 +105,9 @@ export const RADIO_STATIONS = Object.freeze({
     host: 'Senal Desconocida',
     genre: null,
     basePower: 0.65,
-    paranormalOnly: true
+    paranormalOnly: true,
+    trackKey: RADIO_AUDIO_TRACKS.frecuencia_misterio.key,
+    audioSrc: RADIO_AUDIO_TRACKS.frecuencia_misterio.src
   })
 });
 
@@ -87,8 +143,25 @@ export class RadioCumbreAM {
     this._rng = options.rng ?? crearRngDeterminista(options.seed ?? 11801180);
     this._poweredOn = Boolean(options.poweredOn ?? true);
     this._volume = clamp(Number(options.volume ?? 0.8), 0, 1);
+    this._baseVolume = clamp(Number(options.baseVolume ?? 0.42), 0, 1);
+    this._muted = Boolean(options.muted ?? false);
+    this._globalAudioEnabled = Boolean(options.globalAudioEnabled ?? true);
+    this._duckingFactor = 1;
+    this._duckTimer = null;
+    this._audioFactory = typeof options.audioFactory === 'function' ? options.audioFactory : null;
+    this._audioCache = new Map();
+    this._activeAudio = null;
+    this._activeTrackKey = null;
+    this._activeTrackSrc = null;
+    this._isPlayingTrack = false;
+    this._playbackStarted = false;
     this._frequencyKhz = Number(options.frequencyKhz ?? RADIO_STATIONS.CUMBRE_AM.frequencyKhz);
     this._activeStation = this._matchStation(this._frequencyKhz);
+    const pistaInicial = this._resolveStationTrack(this._activeStation);
+    if (pistaInicial) {
+      this._activeTrackKey = pistaInicial.key;
+      this._activeTrackSrc = pistaInicial.src;
+    }
     this._signalQuality = 1;
     this._staticLevel = 0;
     this._bulletinQueue = [];
@@ -107,6 +180,193 @@ export class RadioCumbreAM {
     }
   }
 
+  _resolveStationTrack(station = this._activeStation) {
+    if (!station) {
+      return null;
+    }
+    if (RADIO_AUDIO_TRACKS[station.id]) {
+      return RADIO_AUDIO_TRACKS[station.id];
+    }
+    if (station.audioSrc) {
+      return { key: station.trackKey || station.id, src: station.audioSrc, frequencyKhz: station.frequencyKhz };
+    }
+    return null;
+  }
+
+  _getOrCreateAudioElement(src) {
+    if (!src) {
+      return null;
+    }
+    if (this._audioCache.has(src)) {
+      return this._audioCache.get(src);
+    }
+    let el = null;
+    try {
+      if (this._audioFactory) {
+        el = this._audioFactory(src);
+      } else if (typeof Audio !== 'undefined') {
+        el = new Audio(src);
+      }
+    } catch {
+      el = null;
+    }
+    if (el) {
+      el.loop = true;
+      if ('preload' in el || typeof el.preload === 'string') {
+        el.preload = 'auto';
+      }
+      this._audioCache.set(src, el);
+    }
+    return el;
+  }
+
+  getEffectiveVolume() {
+    if (!this._poweredOn || this._muted || !this._globalAudioEnabled) {
+      return 0;
+    }
+    return Number(clamp(this._volume * this._baseVolume * this._duckingFactor, 0, 1).toFixed(4));
+  }
+
+  _pausarElemento(el, reiniciarTiempo = false) {
+    if (!el) {
+      return;
+    }
+    try {
+      if (typeof el.pause === 'function') {
+        el.pause();
+      }
+      if (reiniciarTiempo && typeof el.currentTime === 'number') {
+        el.currentTime = 0;
+      }
+    } catch {
+    }
+  }
+
+  _syncAudioPlayback(iniciarSiEncendida = false) {
+    const pista = this._resolveStationTrack(this._activeStation);
+    if (pista) {
+      this._activeTrackKey = pista.key;
+      this._activeTrackSrc = pista.src;
+    } else {
+      this._activeTrackKey = null;
+      this._activeTrackSrc = null;
+    }
+
+    const debeSonar = Boolean(
+      this._poweredOn &&
+      !this._muted &&
+      this._globalAudioEnabled &&
+      pista &&
+      pista.src &&
+      (iniciarSiEncendida || this._playbackStarted)
+    );
+
+    if (!debeSonar) {
+      if (this._activeAudio) {
+        this._activeAudio.volume = 0;
+        this._activeAudio.muted = Boolean(this._muted || !this._globalAudioEnabled);
+        this._pausarElemento(this._activeAudio, !this._poweredOn);
+      }
+      this._isPlayingTrack = false;
+      return false;
+    }
+
+    const siguienteAudio = this._getOrCreateAudioElement(pista.src);
+    if (this._activeAudio && this._activeAudio !== siguienteAudio) {
+      this._pausarElemento(this._activeAudio, true);
+    }
+    this._activeAudio = siguienteAudio;
+    this._playbackStarted = true;
+
+    if (!this._activeAudio) {
+      this._isPlayingTrack = true;
+      return true;
+    }
+
+    this._activeAudio.loop = true;
+    this._activeAudio.muted = false;
+    this._activeAudio.volume = this.getEffectiveVolume();
+    try {
+      if (typeof this._activeAudio.play === 'function') {
+        const prom = this._activeAudio.play();
+        if (prom && typeof prom.catch === 'function') {
+          prom.catch(() => {});
+        }
+      }
+      this._isPlayingTrack = true;
+    } catch {
+      this._isPlayingTrack = false;
+    }
+    return this._isPlayingTrack;
+  }
+
+  activatePlayback() {
+    if (!this._poweredOn) {
+      return false;
+    }
+    this._playbackStarted = true;
+    return this._syncAudioPlayback(true);
+  }
+
+  stopPlayback() {
+    this._playbackStarted = false;
+    this._isPlayingTrack = false;
+    if (this._activeAudio) {
+      this._pausarElemento(this._activeAudio, false);
+    }
+    return true;
+  }
+
+  setAudioFactory(factory = null) {
+    this.stopPlayback();
+    for (const el of this._audioCache.values()) {
+      this._pausarElemento(el, true);
+    }
+    this._audioCache.clear();
+    this._activeAudio = null;
+    this._audioFactory = typeof factory === 'function' ? factory : null;
+    return true;
+  }
+
+  setGlobalAudioEnabled(enabled) {
+    this._globalAudioEnabled = Boolean(enabled);
+    this._syncAudioPlayback(false);
+    return this._globalAudioEnabled;
+  }
+
+  setMuted(muted, tick = 0) {
+    this._muted = Boolean(muted);
+    this._syncAudioPlayback(false);
+    this._emit('radio:mute_changed', { muted: this._muted, poweredOn: this._poweredOn }, tick);
+    return this._muted;
+  }
+
+  toggleMute(forzar = null, tick = 0) {
+    const siguiente = typeof forzar === 'boolean' ? forzar : !this._muted;
+    return this.setMuted(siguiente, tick);
+  }
+
+  setDuckingFactor(factor = 1, durationMs = 0) {
+    this._duckingFactor = Number(clamp(Number(factor), 0, 1).toFixed(3));
+    if (this._duckTimer && typeof clearTimeout === 'function') {
+      clearTimeout(this._duckTimer);
+      this._duckTimer = null;
+    }
+    if (this._activeAudio) {
+      this._activeAudio.volume = this.getEffectiveVolume();
+    }
+    if (durationMs > 0 && this._duckingFactor < 1 && typeof setTimeout === 'function') {
+      this._duckTimer = setTimeout(() => {
+        this._duckTimer = null;
+        this._duckingFactor = 1;
+        if (this._activeAudio) {
+          this._activeAudio.volume = this.getEffectiveVolume();
+        }
+      }, durationMs);
+    }
+    return this._duckingFactor;
+  }
+
   _bindWorldEvents() {
     const bind = (eventName, builder) => {
       const off = this._eventBus.on(eventName, (payload) => {
@@ -119,26 +379,56 @@ export class RadioCumbreAM {
       type: BROADCAST_TYPES.TRAFFIC_ALERT,
       priority: 10,
       durationS: 7,
+      eventId: p.id ?? null,
+      eventType: 'huaico',
       text: `Alerta Cumbre AM: huaico reportado en ${p.region ?? 'la quebrada'}, reduzcan velocidad y busquen refugio.`
     }));
     bind('event:roadblock_started', (p) => ({
       type: BROADCAST_TYPES.TRAFFIC_ALERT,
       priority: 9,
       durationS: 6.5,
+      eventId: p.id ?? null,
+      eventType: 'paro_comunal',
       text: `Ultimo minuto: paro comunal bloqueando el paso en ${p.location ?? p.region ?? 'la ruta central'}, preparen pala o paciencia.`
     }));
     bind('event:sismo_triggered', (p) => ({
       type: BROADCAST_TYPES.TRAFFIC_ALERT,
       priority: 10,
       durationS: 6.5,
+      eventId: p.id ?? null,
+      eventType: 'sismo',
       text: `Alerta sismica en ${p.region ?? 'la cordillera'}: temblor magnitud ${p.magnitude ?? '5.6'}, cuidado con desprendimientos.`
     }));
     bind('event:alpaca_crossing', (p) => ({
       type: BROADCAST_TYPES.TRAFFIC_ALERT,
       priority: 8,
       durationS: 5.5,
+      eventId: p.id ?? null,
+      eventType: 'cruce_alpacas',
       text: `Aviso en ${p.region ?? 'la puna'}: tropa de alpacas cruzando la via, toquen bocina con respeto.`
     }));
+    const offStarted = this._eventBus.on('event:dynamic_started', (p) => {
+      const idActivo = p && p.id ? p.id : null;
+      this._bulletinQueue = this._bulletinQueue.filter((b) => !b.eventType || (idActivo && b.eventId === idActivo));
+    });
+    this._unsubscribers.push(offStarted);
+    const offEnded = this._eventBus.on('event:dynamic_ended', (p) => {
+      const idFin = p && p.id ? p.id : null;
+      const tipoFin = p && p.type ? p.type : null;
+      this._bulletinQueue = this._bulletinQueue.filter((b) => {
+        if (!b.eventType) return true;
+        if (idFin && b.eventId === idFin) return false;
+        if (tipoFin && b.eventType === tipoFin) return false;
+        return true;
+      });
+      if (this._currentBroadcast && this._currentBroadcast.eventType) {
+        if ((idFin && this._currentBroadcast.eventId === idFin) || (tipoFin && this._currentBroadcast.eventType === tipoFin)) {
+          this._currentBroadcast = null;
+          this._broadcastRemainingS = 0;
+        }
+      }
+    });
+    this._unsubscribers.push(offEnded);
     bind('acoustics:trailer_horn_reply', (p) => ({
       type: BROADCAST_TYPES.TRAFFIC_ALERT,
       priority: 10,
@@ -173,7 +463,18 @@ export class RadioCumbreAM {
     if (!this._poweredOn && this._audioMixer && typeof this._audioMixer.setDucking === 'function') {
       this._audioMixer.setDucking({ music: 1 });
     }
-    this._emit('radio:power_changed', { poweredOn: this._poweredOn, frequencyKhz: this._frequencyKhz }, tick);
+    if (this._poweredOn) {
+      this._playbackStarted = true;
+      this._syncAudioPlayback(true);
+    } else {
+      this._syncAudioPlayback(false);
+    }
+    this._emit('radio:power_changed', {
+      poweredOn: this._poweredOn,
+      frequencyKhz: this._frequencyKhz,
+      trackKey: this._activeTrackKey,
+      trackSrc: this._activeTrackSrc
+    }, tick);
     return this._poweredOn;
   }
 
@@ -181,6 +482,9 @@ export class RadioCumbreAM {
     this._volume = clamp(Number(volume), 0, 1);
     if (this._audioMixer && typeof this._audioMixer.setBusVolume === 'function') {
       this._audioMixer.setBusVolume(AUDIO_BUSES.RADIO, this._poweredOn ? this._volume : 0);
+    }
+    if (this._activeAudio) {
+      this._activeAudio.volume = this.getEffectiveVolume();
     }
     if (this._poweredOn && this._volume >= 0.85 && driverSurvival && typeof driverSurvival.boostRadioAlert === 'function') {
       driverSurvival.boostRadioAlert(this._volume, tick);
@@ -193,20 +497,50 @@ export class RadioCumbreAM {
     const nextFreq = clamp(Math.round(Number(freqKhz)), 530, 1700);
     this._frequencyKhz = nextFreq;
     this._activeStation = this._matchStation(nextFreq);
+    if (this._poweredOn) {
+      this._playbackStarted = true;
+      this._syncAudioPlayback(true);
+    } else {
+      const pista = this._resolveStationTrack(this._activeStation);
+      this._activeTrackKey = pista ? pista.key : null;
+      this._activeTrackSrc = pista ? pista.src : null;
+    }
     this._emit('radio:tuned', {
       frequencyKhz: this._frequencyKhz,
       stationId: this._activeStation?.id ?? null,
-      stationName: this._activeStation?.name ?? 'Estatica AM'
+      stationName: this._activeStation?.name ?? 'Estatica AM',
+      trackKey: this._activeTrackKey,
+      trackSrc: this._activeTrackSrc
     }, tick);
-    return { frequencyKhz: this._frequencyKhz, station: this._activeStation };
+    return {
+      frequencyKhz: this._frequencyKhz,
+      station: this._activeStation,
+      trackKey: this._activeTrackKey,
+      trackSrc: this._activeTrackSrc
+    };
   }
 
   selectStation(stationKeyOrId, tick = 0) {
     const stations = Object.values(RADIO_STATIONS);
-    const found = stations.find((s) => s.id === stationKeyOrId) || RADIO_STATIONS[stationKeyOrId];
+    const found = stations.find((s) => s.id === stationKeyOrId || s.trackKey === stationKeyOrId) || RADIO_STATIONS[stationKeyOrId];
     if (!found) return { ok: false, reason: 'unknown_station' };
     this.tuneFrequency(found.frequencyKhz, tick);
-    return { ok: true, station: found };
+    return {
+      ok: true,
+      station: found,
+      trackKey: this._activeTrackKey,
+      trackSrc: this._activeTrackSrc
+    };
+  }
+
+  cycleStation(tick = 0) {
+    const actualId = this._activeStation?.id ?? null;
+    const idx = RADIO_DIAL_MUSICAL.indexOf(actualId);
+    const siguienteId = RADIO_DIAL_MUSICAL[(idx + 1) % RADIO_DIAL_MUSICAL.length];
+    if (!this._poweredOn) {
+      this._poweredOn = true;
+    }
+    return this.selectStation(siguienteId, tick);
   }
 
   enqueueBulletin(bulletin = {}) {
@@ -216,7 +550,9 @@ export class RadioCumbreAM {
       priority: clamp(Number(bulletin.priority ?? 5), 1, 10),
       durationS: clamp(Number(bulletin.durationS ?? 6), 2, 20),
       text: String(bulletin.text ?? 'Boletin de Radio Cumbre 1180 AM.').trim(),
-      stationId: bulletin.stationId ?? RADIO_STATIONS.CUMBRE_AM.id
+      stationId: bulletin.stationId ?? RADIO_STATIONS.CUMBRE_AM.id,
+      eventId: bulletin.eventId ?? null,
+      eventType: bulletin.eventType ?? null
     };
     this._bulletinQueue.push(entry);
     this._bulletinQueue.sort((a, b) => b.priority - a.priority);
@@ -372,10 +708,19 @@ export class RadioCumbreAM {
   getState() {
     return {
       poweredOn: this._poweredOn,
+      muted: this._muted,
+      globalAudioEnabled: this._globalAudioEnabled,
       volume: this._volume,
+      baseVolume: this._baseVolume,
+      duckingFactor: this._duckingFactor,
+      effectiveVolume: this.getEffectiveVolume(),
       frequencyKhz: this._frequencyKhz,
       stationId: this._activeStation?.id ?? null,
       stationName: this._activeStation?.name ?? 'Estatica AM',
+      trackKey: this._activeTrackKey,
+      trackSrc: this._activeTrackSrc,
+      playingTrack: this._isPlayingTrack,
+      looping: Boolean(this._activeAudio ? this._activeAudio.loop : this._isPlayingTrack),
       signalQuality: this._signalQuality,
       staticLevel: this._staticLevel,
       currentBroadcast: this._currentBroadcast ? { ...this._currentBroadcast } : null,
@@ -386,6 +731,16 @@ export class RadioCumbreAM {
   }
 
   dispose() {
+    if (this._duckTimer && typeof clearTimeout === 'function') {
+      clearTimeout(this._duckTimer);
+      this._duckTimer = null;
+    }
+    this.stopPlayback();
+    for (const el of this._audioCache.values()) {
+      this._pausarElemento(el, true);
+    }
+    this._audioCache.clear();
+    this._activeAudio = null;
     for (let i = 0; i < this._unsubscribers.length; i += 1) {
       if (typeof this._unsubscribers[i] === 'function') this._unsubscribers[i]();
     }
